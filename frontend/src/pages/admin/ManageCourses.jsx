@@ -1,22 +1,33 @@
+
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/axios';
 import LoadingSpinner from '../../components/LoadingSpinner';
+import ConfirmModal from '../../components/ConfirmModal';
 import { formatPrice, getImageUrl } from '../../utils/helpers';
 
-import { FaTrashAlt } from 'react-icons/fa';
-import { FaEdit } from 'react-icons/fa';
+import { FaTrashAlt, FaEdit } from 'react-icons/fa';
 
 const AdminCourses = () => {
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  // Delete confirmation
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Error message
+  const [error, setError] = useState('');
+
+  // Fetch all courses
   const fetchCourses = async () => {
     try {
       const { data } = await api.get('/courses/admin/all');
       setCourses(data.data);
     } catch (error) {
-      console.error(error.message);
+      setError(
+        error.response?.data?.message || error.message
+      );
     } finally {
       setLoading(false);
     }
@@ -26,14 +37,27 @@ const AdminCourses = () => {
     fetchCourses();
   }, []);
 
-  const handleDelete = async (id, title) => {
-    if (!window.confirm(`Delete "${title}"? This cannot be undone.`)) return;
+  // Delete course
+  const handleDelete = async () => {
+    if (!confirmDelete || deleting) return;
 
     try {
-      await api.delete(`/courses/${id}`);
-      setCourses((prev) => prev.filter((c) => c._id !== id));
+      setDeleting(true);
+      setError('');
+
+      await api.delete(`/courses/${confirmDelete.id}`);
+
+      setCourses((prev) =>
+        prev.filter((course) => course._id !== confirmDelete.id)
+      );
+
+      setConfirmDelete(null);
     } catch (error) {
-      alert(error.message);
+      setError(
+        error.response?.data?.message || error.message
+      );
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -47,12 +71,14 @@ const AdminCourses = () => {
 
   return (
     <div className="min-w-0">
+
       {/* Page heading */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-gray-900">
             Manage Courses
           </h2>
+
           <p className="mt-1 text-sm text-gray-500">
             Manage courses, pricing, and publication status.
           </p>
@@ -67,10 +93,32 @@ const AdminCourses = () => {
         </Link>
       </div>
 
-      {/* Table */}
+      {/* Error message */}
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span>{error}</span>
+
+            <button
+              type="button"
+              onClick={() => setError('')}
+              className="font-semibold hover:text-red-900"
+              aria-label="Close error"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Courses table */}
       <div className="w-full overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
         <div className="w-full overflow-x-auto">
           <table className="w-full table-auto divide-y divide-gray-200">
+
             <colgroup>
               <col className="w-[43%]" />
               <col className="w-[17%]" />
@@ -84,15 +132,19 @@ const AdminCourses = () => {
                 <th className="px-5 py-4 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Course
                 </th>
+
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Category
                 </th>
+
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Price
                 </th>
+
                 <th className="px-4 py-4 text-center text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Status
                 </th>
+
                 <th className="w-[170px] px-2 py-4 text-center text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Actions
                 </th>
@@ -105,6 +157,7 @@ const AdminCourses = () => {
                   key={course._id}
                   className="transition-colors duration-200 hover:bg-indigo-50/40"
                 >
+
                   {/* Course */}
                   <td className="px-5 py-4">
                     <div className="flex min-w-0 items-center gap-3">
@@ -113,6 +166,7 @@ const AdminCourses = () => {
                         alt=""
                         className="h-12 w-16 shrink-0 rounded-lg border border-gray-100 bg-gray-50 object-cover"
                       />
+
                       <span className="min-w-0 break-words text-sm font-semibold leading-5 text-gray-900">
                         {course.title}
                       </span>
@@ -121,28 +175,35 @@ const AdminCourses = () => {
 
                   {/* Category */}
                   <td className="px-4 py-4 text-sm leading-5 text-gray-600">
-                    <span className="break-words">{course.category}</span>
+                    <span className="break-words">
+                      {course.category}
+                    </span>
                   </td>
 
                   {/* Price */}
                   <td className="whitespace-nowrap px-4 py-4 text-sm font-semibold text-gray-800">
-                    {course.price === 0 ? 'Free' : formatPrice(course.price)}
+                    {course.price === 0
+                      ? 'Free'
+                      : formatPrice(course.price)}
                   </td>
 
                   {/* Status */}
                   <td className="px-4 py-4 text-center">
                     <span
-                      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${course.isPublished
-                        ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-                        : 'bg-amber-50 text-amber-700 ring-amber-200'
-                        }`}
+                      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${
+                        course.isPublished
+                          ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                          : 'bg-amber-50 text-amber-700 ring-amber-200'
+                      }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${course.isPublished
-                          ? 'bg-emerald-500'
-                          : 'bg-amber-500'
-                          }`}
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          course.isPublished
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-500'
+                        }`}
                       />
+
                       {course.isPublished ? 'Published' : 'Draft'}
                     </span>
                   </td>
@@ -151,24 +212,35 @@ const AdminCourses = () => {
                   <td className="w-[170px] whitespace-nowrap px-2 py-4">
                     <div className="flex items-center justify-center gap-1.5">
 
+                      {/* Edit */}
                       <Link
                         to={`/admin/courses/edit/${course._id}`}
                         aria-label={`Edit ${course.title}`}
                         title="Edit course"
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-100 whitespace-nowrap"
+                        className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-100"
                       >
                         <FaEdit size={14} aria-hidden="true" />
                         Edit
                       </Link>
 
+                      {/* Delete */}
                       <button
-                        onClick={() => handleDelete(course._id)}
-                        className="inline-flex items-center justify-center rounded-lg border border-red-200 px-3 py-2 text-red-600 transition hover:bg-red-50"
-                        aria-label="Delete course"
+                        type="button"
+                        onClick={() => {
+                          setError('');
+                          setConfirmDelete({
+                            id: course._id,
+                            title: course.title,
+                          });
+                        }}
+                        disabled={deleting}
+                        className="inline-flex items-center justify-center rounded-lg border border-red-200 px-3 py-2 text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        aria-label={`Delete ${course.title}`}
                         title="Delete course"
                       >
                         <FaTrashAlt size={14} />
                       </button>
+
                     </div>
                   </td>
                 </tr>
@@ -177,15 +249,34 @@ const AdminCourses = () => {
           </table>
         </div>
 
+        {/* Empty state */}
         {courses.length === 0 && (
           <div className="px-6 py-14 text-center">
-            <h3 className="font-semibold text-gray-900">No courses yet</h3>
+            <h3 className="font-semibold text-gray-900">
+              No courses yet
+            </h3>
+
             <p className="mt-1 text-sm text-gray-500">
               Create your first course to get started.
             </p>
           </div>
         )}
       </div>
+
+      {/* Delete confirmation modal */}
+      <ConfirmModal
+        isOpen={!!confirmDelete}
+        title="Delete Course?"
+        message={`Are you sure you want to delete "${confirmDelete?.title}"? This action cannot be undone.`}
+        onConfirm={handleDelete}
+        onCancel={() => {
+          if (!deleting) {
+            setConfirmDelete(null);
+          }
+        }}
+        loading={deleting}
+      />
+
     </div>
   );
 };

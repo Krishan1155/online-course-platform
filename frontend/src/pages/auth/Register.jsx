@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Link,useNavigate} from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import Alert from '../../components/Alert';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { GoogleLogin } from '@react-oauth/google';
+import { Eye, EyeOff } from 'lucide-react';
 
 const Register = () => {
   const navigate = useNavigate();
@@ -12,7 +13,10 @@ const Register = () => {
   const [success, setSuccess] = useState('');
   const [verificationUrl, setVerificationUrl] = useState('');
   const [loading, setLoading] = useState(false);
-  const { register,googleLogin} = useAuth();
+  const { register, googleLogin } = useAuth();
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -48,25 +52,25 @@ const Register = () => {
   };
 
   const handleGoogleSuccess = async (credentialResponse) => {
-  setError('');
-  setLoading(true);
+    setError('');
+    setLoading(true);
 
-  try {
-    const userData = await googleLogin(
-      credentialResponse.credential
-    );
+    try {
+      const userData = await googleLogin(
+        credentialResponse.credential
+      );
 
-    navigate(userData.role === 'admin' ? '/admin' : '/');
-  } catch (err) {
-    setError(
-      err.response?.data?.message ||
-      err.message ||
-      'Google registration failed'
-    );
-  } finally {
-    setLoading(false);
-  }
-};
+      navigate(userData.role === 'admin' ? '/admin' : '/');
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        err.message ||
+        'Google registration failed'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="flex min-h-[calc(100vh-200px)] items-center justify-center px-4 py-12">
@@ -84,43 +88,97 @@ const Register = () => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
+
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Full Name</label>
               <input name="name" required className="input-field" value={form.name} onChange={handleChange} />
             </div>
+
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">Email</label>
               <input name="email" type="email" required className="input-field" value={form.email} onChange={handleChange} />
             </div>
+
+
+            {/* Password */}
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Password</label>
-              <input name="password" type="password" required className="input-field" value={form.password} onChange={handleChange} />
+              <label className="mb-1 block text-sm font-medium text-gray-700">
+                Password
+              </label>
+
+              <div className="group relative">
+                <input
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  className="input-field pr-11"
+                  value={form.password}
+                  onChange={handleChange}
+                />
+
+                {form.password.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500"
+                  >
+                    {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* Confirm Password */}
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Confirm Password</label>
-              <input name="confirmPassword" type="password" required className="input-field" value={form.confirmPassword} onChange={handleChange} />
+              <label className="mb-1 block text-sm font-medium text-gray-700">
+                Confirm Password
+              </label>
+
+              <div className="group relative">
+                <input
+                  name="confirmPassword"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  className="input-field pr-11"
+                  value={form.confirmPassword}
+                  onChange={handleChange}
+                />
+
+                {form.confirmPassword.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500"
+                  >
+                    {showConfirmPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                  </button>
+                )}
+              </div>
             </div>
+
             <button type="submit" disabled={loading} className="btn-primary w-full">
               {loading ? <LoadingSpinner size="sm" /> : 'Create Account'}
             </button>
           </form>
 
           <div className="my-5 flex items-center gap-3">
-  <div className="h-px flex-1 bg-gray-200"></div>
+            <div className="h-px flex-1 bg-gray-200"></div>
 
-  <span className="text-sm text-gray-400">OR</span>
+            <span className="text-sm text-gray-400">OR</span>
 
-  <div className="h-px flex-1 bg-gray-200"></div>
-</div>
+            <div className="h-px flex-1 bg-gray-200"></div>
+          </div>
 
-<div className="flex justify-center">
-  <GoogleLogin
-    onSuccess={handleGoogleSuccess}
-    onError={() => setError('Google registration failed')}
-    useOneTap={false}
-    text="continue_with"
-  />
-</div>
+          <div className="flex justify-center">
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={() => setError('Google registration failed')}
+              useOneTap={false}
+              text="continue_with"
+            />
+          </div>
 
           <p className="mt-6 text-center text-sm text-gray-500">
             Already have an account?{' '}

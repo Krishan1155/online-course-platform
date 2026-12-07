@@ -4,6 +4,7 @@ import api from '../../api/axios';
 import Alert from '../../components/Alert';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { getImageUrl } from '../../utils/helpers';
+import ConfirmModal from '../../components/ConfirmModal';
 
 // ============================================================
 // CONSTANTS + HELPERS
@@ -254,6 +255,10 @@ const EditCourse = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  //delete
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
   // ============================================================
   // COURSE
   // ============================================================
@@ -351,17 +356,13 @@ const EditCourse = () => {
     }
   };
 
-  const handleDeleteModule = async (moduleId) => {
-    if (!window.confirm('Delete this module and all its lessons?')) return;
-
-    try {
-      await api.delete(`/modules/${moduleId}`);
-      setModules((prev) => prev.filter((m) => m._id !== moduleId));
-      setSuccess('Module deleted successfully');
-    } catch (err) {
-      setError(err.message);
-    }
-  };
+  const handleDeleteModule = (moduleId, moduleTitle) => {
+  setConfirmDelete({
+    type: 'module',
+    moduleId,
+    title: moduleTitle,
+  });
+};
 
   // ============================================================
   // LESSONS: add
@@ -407,24 +408,58 @@ const EditCourse = () => {
   // LESSONS: delete
   // ============================================================
 
-  const handleDeleteLesson = async (moduleId, lessonId) => {
-    if (!window.confirm('Delete this content?')) return;
+  const handleDeleteLesson = (moduleId, lessonId, lessonTitle) => {
+  setConfirmDelete({
+    type: 'lesson',
+    moduleId,
+    lessonId,
+    title: lessonTitle,
+  });
+};
 
-    try {
-      await api.delete(`/lessons/${lessonId}`);
+
+// actual deletion (check module or lesson)
+const handleConfirmDelete = async () => {
+  if (!confirmDelete || deleting) return;
+
+  try {
+    setDeleting(true);
+    setError('');
+
+    if (confirmDelete.type === 'module') {
+      await api.delete(`/modules/${confirmDelete.moduleId}`);
+
+      setModules((prev) =>
+        prev.filter((m) => m._id !== confirmDelete.moduleId)
+      );
+
+      setSuccess('Module deleted successfully');
+    } else {
+      await api.delete(`/lessons/${confirmDelete.lessonId}`);
 
       setModules((prev) =>
         prev.map((m) =>
-          m._id === moduleId
-            ? { ...m, lessons: (m.lessons || []).filter((l) => l._id !== lessonId) }
+          m._id === confirmDelete.moduleId
+            ? {
+                ...m,
+                lessons: (m.lessons || []).filter(
+                  (l) => l._id !== confirmDelete.lessonId
+                ),
+              }
             : m
         )
       );
+
       setSuccess('Content deleted successfully');
-    } catch (err) {
-      setError(err.message);
     }
-  };
+
+    setConfirmDelete(null);
+  } catch (err) {
+    setError(err.response?.data?.message || err.message);
+  } finally {
+    setDeleting(false);
+  }
+};
 
   // ============================================================
   // LESSONS: edit
@@ -828,7 +863,7 @@ const EditCourse = () => {
 
                   <button
                     type="button"
-                    onClick={() => handleDeleteModule(module._id)}
+                    onClick={() => handleDeleteModule(module._id, module.title)}
                     className="mr-3 shrink-0 rounded-lg px-3 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50"
                   >
                     Delete
@@ -864,7 +899,7 @@ const EditCourse = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteLesson(module._id, lesson._id)}
+                                  onClick={() => handleDeleteLesson(module._id, lesson._id, lesson.title)}
                                   className="rounded-md px-2 py-1 font-medium text-red-600 transition hover:bg-red-50"
                                 >
                                   Remove
@@ -963,8 +998,27 @@ const EditCourse = () => {
               </div>
             );
           })}
-        </section>
+                </section>
       </div>
+
+      <ConfirmModal
+        isOpen={!!confirmDelete}
+        title={
+          confirmDelete?.type === 'module'
+            ? 'Delete Module?'
+            : 'Delete Content?'
+        }
+        message={
+          confirmDelete?.type === 'module'
+            ? `Are you sure you want to delete "${confirmDelete.title}" and all its lessons?`
+            : `Are you sure you want to delete "${confirmDelete?.title}"?`
+        }
+        onConfirm={handleConfirmDelete}
+        onCancel={() => {
+          if (!deleting) setConfirmDelete(null);
+        }}
+        loading={deleting}
+      />
     </div>
   );
 };
