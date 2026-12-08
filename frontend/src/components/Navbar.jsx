@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -75,20 +74,35 @@ const Navbar = () => {
     <>
       <header className="sticky top-0 z-50 border-b border-gray-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-          {/* Brand */}
+                    {/* Brand */}
           <Link
             to="/"
             onClick={() => handleSamePageClick('/')}
-            className="flex shrink-0 items-center gap-2"
+            className="group flex shrink-0 items-center gap-2.5"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-600 text-lg font-bold text-white">
-              C
+            {/* Custom Gradient Icon Mark */}
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 text-white shadow-sm shadow-indigo-200 transition-transform duration-200 group-hover:scale-105">
+              <svg
+                xmlns="http://w3.org"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-5 w-5"
+              >
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+              </svg>
             </span>
 
-            <span className="text-xl font-bold text-gray-900">
-              CoursePlatform
+            {/* Dual-Tone Wordmark */}
+            <span className="text-xl font-extrabold tracking-tight text-gray-900">
+              Course<span className="text-indigo-600">Platform</span>
             </span>
           </Link>
+
 
           {/* Animated navigation */}
           <div className="hidden min-w-0 items-center justify-center md:flex">
@@ -116,26 +130,32 @@ const Navbar = () => {
           <div className="flex shrink-0 items-center gap-3">
             {isAuthenticated ? (
               <>
-                <span className="hidden text-sm text-gray-600 sm:inline">
+                <span className="hidden text-sm font-medium text-gray-700 sm:inline">
                   Hi, {user?.name?.split(' ')[0]}
                 </span>
 
                 <button
                   type="button"
                   onClick={() => setShowLogoutModal(true)}
-                  className="btn-secondary text-sm"
+                  className="inline-flex items-center justify-center rounded-md border border-indigo-600 bg-white px-4 py-2 text-sm font-bold tracking-tight text-indigo-600 transition-colors hover:bg-indigo-50"
                 >
                   Logout
                 </button>
               </>
             ) : (
               <>
-                <Link to="/login" className="btn-secondary text-sm">
-                  Login
+                <Link
+                  to="/login"
+                  className="inline-flex items-center justify-center rounded-lg border border-indigo-600 bg-white px-5 py-2 text-sm font-bold tracking-tight text-indigo-600 transition-all hover:bg-indigo-50"
+                >
+                  Log in
                 </Link>
 
-                <Link to="/register" className="btn-primary text-sm">
-                  Sign Up
+                <Link
+                  to="/register"
+                  className="inline-flex items-center justify-center rounded-lg border border-indigo-600 bg-indigo-600 px-5 py-2 text-sm font-bold tracking-tight text-white shadow-sm shadow-indigo-200 transition-all hover:border-indigo-700 hover:bg-indigo-700"
+                >
+                  Sign up
                 </Link>
               </>
             )}
@@ -185,7 +205,7 @@ const Navbar = () => {
             <div className="mb-4 flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-red-100">
                 <svg
-                  xmlns="http://www.w3.org/2000/svg"
+                  xmlns="http://w3.org"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -219,7 +239,7 @@ const Navbar = () => {
                 type="button"
                 onClick={() => setShowLogoutModal(false)}
                 disabled={loggingOut}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-md border border-gray-300 px-4 py-2 text-sm font-bold text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -228,7 +248,7 @@ const Navbar = () => {
                 type="button"
                 onClick={handleLogout}
                 disabled={loggingOut}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-md bg-red-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {loggingOut ? 'Logging out...' : 'Yes, Logout'}
               </button>

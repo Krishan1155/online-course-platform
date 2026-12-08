@@ -4,11 +4,32 @@ import Module from '../models/Module.js';
 import Lesson from '../models/Lesson.js';
 import Enrollment from '../models/Enrollment.js';
 import Review from '../models/Review.js';
-import { deleteS3Prefix } from '../utils/s3.js';
 import Progress from '../models/Progress.js';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import mongoose from 'mongoose';
+
+import {
+  deleteS3Prefix,
+  uploadThumbnailToS3,
+  deleteFromS3,
+  createThumbnailUrl,
+} from '../utils/s3.js';
+
+import { randomUUID } from 'node:crypto';
+
+
+const formatCourse = (course) => {
+  const courseData = course.toObject
+    ? course.toObject()
+    : course;
+
+  return {
+    ...courseData,
+    thumbnail: courseData.thumbnail?.startsWith('courses/')
+      ? createThumbnailUrl(courseData.thumbnail)
+      : courseData.thumbnail,
+  };
+};
 
 // Update  Course STATISTICS
 
@@ -125,7 +146,7 @@ export const getCourses = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     count: result.length,
-    data: result,
+    data: result.map(formatCourse)
   });
 });
 
@@ -181,7 +202,7 @@ export const getCourseById = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     data: {
-      ...course.toObject(),
+      ...formatCourse(course),
       modules: modulesWithLessons,
       isEnrolled,
     },
@@ -205,6 +226,7 @@ export const getCategories = asyncHandler(async (req, res) => {
 
 // ----> Create Course
 
+
 export const createCourse = asyncHandler(async (req, res) => {
   const {
     title,
@@ -216,7 +238,6 @@ export const createCourse = asyncHandler(async (req, res) => {
     isPublished,
   } = req.body;
 
-  
   const courseData = {
     title,
     description,
@@ -224,30 +245,62 @@ export const createCourse = asyncHandler(async (req, res) => {
     category,
     level: level || 'beginner',
     instructor,
-    isPublished: isPublished === 'true' || isPublished === true,                //When data is submitted through FormData, Boolean values commonly arrive as strings.
+    isPublished: isPublished === 'true' || isPublished === true,
     createdBy: req.user._id,
   };
 
-  if (req.file) 
-  {
-    courseData.thumbnail = `/uploads/${req.file.filename}`;
-  }
-
   const course = await Course.create(courseData);
+
+  let uploadedThumbnailKey = null;
+
+  try {
+    if (req.file) {
+      const extension = path.extname(req.file.originalname).toLowerCase();
+
+      uploadedThumbnailKey =
+        `courses/${course._id}/thumbnail/${randomUUID()}${extension}`;
+
+      await uploadThumbnailToS3({
+        buffer: req.file.buffer,
+        key: uploadedThumbnailKey,
+        contentType: req.file.mimetype,
+      });
+
+      course.thumbnail = uploadedThumbnailKey;
+
+      await course.save();
+    }
+  } catch (error) {
+    // Delete uploaded S3 thumbnail if it exists
+    if (uploadedThumbnailKey) {
+      try {
+        await deleteFromS3(uploadedThumbnailKey);
+      } catch (cleanupError) {
+        console.error('New thumbnail cleanup failed:', cleanupError);
+      }
+    }
+
+    // Delete the course record
+    await Course.findByIdAndDelete(course._id);
+
+    throw error;
+  }
 
   res.status(201).json({
     success: true,
-    data: course,
+    data: formatCourse(course),
   });
 });
 
+
+
 // ---> Update Course
 
-export const updateCourse = asyncHandler(async (req, res) => {
-  let course = await Course.findById(req.params.id);
 
-  if (!course) 
-  {
+export const updateCourse = asyncHandler(async (req, res) => {
+  const course = await Course.findById(req.params.id);
+
+  if (!course) {
     res.status(404);
     throw new Error('Course not found');
   }
@@ -262,41 +315,93 @@ export const updateCourse = asyncHandler(async (req, res) => {
     isPublished,
   } = req.body;
 
-
-  course.title = title ?? course.title;                    // ?? operator is called the nullish coalescing operator.
+  course.title = title ?? course.title;
   course.description = description ?? course.description;
   course.price = price !== undefined ? price : course.price;
   course.category = category ?? course.category;
   course.level = level ?? course.level;
   course.instructor = instructor ?? course.instructor;
 
-  if(isPublished !== undefined) 
-  {
+  if (isPublished !== undefined) {
     course.isPublished = isPublished === 'true' || isPublished === true;
   }
 
-  if(req.file) 
-  {
-    course.thumbnail = `/uploads/${req.file.filename}`;
+  let newThumbnailKey = null;
+  let oldThumbnail = course.thumbnail;
+
+  try {
+
+    // Upload new thumbnail if admin selected one
+    if (req.file) {
+
+      const extension = path.extname(req.file.originalname).toLowerCase();
+
+      newThumbnailKey =
+        `courses/${course._id}/thumbnail/${randomUUID()}${extension}`;
+
+      await uploadThumbnailToS3({
+        buffer: req.file.buffer,
+        key: newThumbnailKey,
+        contentType: req.file.mimetype,
+      });
+
+      course.thumbnail = newThumbnailKey;
+    }
+
+    await course.save();
+
+  } catch (error) {
+
+    // Remove newly uploaded thumbnail if database update fails
+    if (newThumbnailKey) {
+      try {
+        await deleteFromS3(newThumbnailKey);
+      } catch (cleanupError) {
+        console.error('New thumbnail cleanup failed:', cleanupError);
+      }
+    }
+
+    throw error;
   }
 
-  course = await course.save();
+  // Delete previous thumbnail after successful database update
+  if (newThumbnailKey && oldThumbnail) {
+
+    try {
+
+      // Previous thumbnail stored in S3
+      if (oldThumbnail.startsWith('courses/')) 
+      {
+        await deleteFromS3(oldThumbnail);
+      }
+
+      // Delete previous thumbnail from S3
+      if (oldThumbnail.startsWith('courses/')) 
+      {
+        await deleteFromS3(oldThumbnail);
+      }
+
+    } catch (error) {
+      console.error('Old thumbnail cleanup failed:', error);
+    }
+  }
 
   res.json({
     success: true,
-    data: course,
+    data: formatCourse(course),
   });
 });
 
 
+
 // ---> Delete Course
+
 
 export const deleteCourse = asyncHandler(async (req, res) => {
 
   const course = await Course.findById(req.params.id);
 
-  if (!course) 
-  {
+  if (!course) {
     res.status(404);
     throw new Error('Course not found');
   }
@@ -304,7 +409,7 @@ export const deleteCourse = asyncHandler(async (req, res) => {
   const courseId = course._id;
   const session = await mongoose.startSession();
 
-  //Delete all related MongoDB records in one transaction
+  // Delete all related MongoDB records in one transaction
   try {
     await session.withTransaction(async () => {
       await Lesson.deleteMany({ course: courseId }).session(session);
@@ -314,42 +419,16 @@ export const deleteCourse = asyncHandler(async (req, res) => {
       await Progress.deleteMany({ course: courseId }).session(session);
 
       await Course.deleteOne({ _id: courseId }).session(session);
-
     });
-    // delete from s3.
-  } 
-  finally {
-    await session.endSession(); //closes the session after the transaction finishes
+  } finally {
+    await session.endSession();
   }
 
-  //Delete all S3 files belonging to this course
-  try 
-  {
-  await deleteS3Prefix(`courses/${courseId}/`);
-  } 
-catch (error) 
-{
-  console.error('S3 course cleanup failed:', error);
-}
-
-  //Delete course thumbnail from local uploads folder
-  if (course.thumbnail) {
-    const thumbnailFilename = path.basename(course.thumbnail);
-
-    const thumbnailPath = path.join(
-      process.cwd(),
-      'uploads',
-      thumbnailFilename
-    );
-
-    try {
-      await fs.unlink(thumbnailPath);
-    } 
-    catch (error) {
-      if (error.code !== 'ENOENT') {
-        console.error('Thumbnail cleanup failed:', error);
-      }
-    }
+  // Delete all S3 files belonging to this course
+  try {
+    await deleteS3Prefix(`courses/${courseId}/`);
+  } catch (error) {
+    console.error('S3 course cleanup failed:', error);
   }
 
   res.status(200).json({
@@ -357,6 +436,7 @@ catch (error)
     message: 'Course and all related records deleted successfully',
   });
 });
+
 
 
 // Get Admin Courses
@@ -371,7 +451,7 @@ export const getAdminCourses = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     count: courses.length,
-    data: courses,
+    data: courses.map(formatCourse),
   });
 });
 
@@ -407,7 +487,7 @@ export const getAdminCourseById = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     data: {
-      ...course.toObject(),
+      ...formatCourse(course),
       modules: modulesWithLessons,
     },
   });

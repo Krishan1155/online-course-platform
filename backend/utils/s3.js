@@ -18,6 +18,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 
 
+
 const bucket = process.env.AWS_S3_BUCKET_NAME;
 
 if (!process.env.AWS_REGION || !bucket) 
@@ -47,6 +48,23 @@ export const uploadToS3 = async ({filePath,key,contentType,}) => {
       ContentType: contentType,
     })
   );
+  return key;
+};
+
+
+
+export const uploadThumbnailToS3 = async ({ buffer, key, contentType }) => {
+
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: buffer,
+      ContentType: contentType,
+      CacheControl: 'public, max-age=31536000, immutable',
+    })
+  );
+
   return key;
 };
 
@@ -104,6 +122,26 @@ export const createSignedMediaUrl = async (key) => {
     expiresAt,
   };
 };
+
+
+export const createThumbnailUrl = (key) => {
+
+  if (!key) return '';
+
+  const domain = process.env.CLOUDFRONT_DOMAIN;
+
+  if (!domain) {
+    throw new Error('Missing CloudFront domain configuration');
+  }
+
+  const encodedKey = key
+    .split('/')
+    .map(encodeURIComponent)
+    .join('/');
+
+  return `https://${domain}/${encodedKey}`;
+};
+
 
 
 export const deleteS3Prefix = async (prefix) => {

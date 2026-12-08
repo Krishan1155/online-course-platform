@@ -2,9 +2,6 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import fs from 'node:fs';
 import cookieParser from 'cookie-parser';
 
 import connectDB from './config/db.js';
@@ -25,23 +22,6 @@ import adminRoutes from './routes/adminRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';  
 
 dotenv.config();
-
-
-// PATH CONFIGURATION
-
-const __filename = fileURLToPath(import.meta.url);
-
-const __dirname = path.dirname(__filename);
-
-const uploadsDir = path.join(__dirname, 'uploads');
-
-
-// Ensure uploads directory exists
-if (!fs.existsSync(uploadsDir)) 
-{
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
-
 
 // DATABASE
 
@@ -70,11 +50,6 @@ app.use(express.urlencoded({ extended: true }));
 
 // Parse HTTP-only cookies
 app.use(cookieParser());
-
-
-// STATIC FILES
-
-app.use('/uploads', express.static(uploadsDir));
 
 
 // HEALTH CHECK
