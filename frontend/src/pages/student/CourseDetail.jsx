@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 
 import {
 
@@ -10,11 +10,15 @@ import {
 
 } from 'react-router-dom';
 
-
+import { MessageSquare } from 'lucide-react';
 
 import api from '../../api/axios';
 
 import { useAuth } from '../../context/AuthContext';
+
+import { useShopping } from '../../context/ShoppingContext';
+import { useTranslation } from 'react-i18next';
+import { FiHeart } from 'react-icons/fi';
 
 
 
@@ -36,6 +40,8 @@ import {
 
 } from '../../utils/helpers';
 
+import ReviewCard from '../../components/ReviewCard';
+
 
 
 
@@ -47,139 +53,136 @@ const CourseDetail = () => {
 
 
   const {
-
     isAuthenticated,
-
     user,
-
+    canLearn,
   } = useAuth();
 
 
 
   const navigate = useNavigate();
 
+  const { t } = useTranslation();
 
-
-  const [course, setCourse] =
-
-    useState(null);
-
-
-
-  const [reviews, setReviews] =
-
-    useState([]);
-
-
-
-  const [userReview, setUserReview] =
-
-    useState(null);
+  const {
+    isInCart,
+    isWishlisted,
+    isPending,
+    addToCart,
+    toggleWishlist,
+    moveToWishlist,
+    initialized,
+    loading: shoppingLoading,
+    removePurchasedCourses,
+  } = useShopping();
 
 
 
-  const [loading, setLoading] =
+  const [course, setCourse] = useState(null);
 
-    useState(true);
+  const [reviews, setReviews] = useState([]);
 
+  const [userReview, setUserReview] = useState(null);
 
+  const [loading, setLoading] = useState(true);
 
-  const [reviewsLoading, setReviewsLoading] =
+  const [reviewsLoading, setReviewsLoading] = useState(true);
 
-    useState(true);
+  const [enrolling, setEnrolling] = useState(false);
 
+  const [paymentPending, setPaymentPending] = useState(false);
 
+  const checkoutLock = useRef(false);
 
-  const [enrolling, setEnrolling] =
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
 
-    useState(false);
+  const [error, setError] = useState('');
 
+  const [success, setSuccess] = useState('');
 
+  const [rating, setRating] = useState(5);
 
-  const [reviewSubmitting, setReviewSubmitting] =
+  const [comment, setComment] = useState('');
 
-    useState(false);
+  const [reviewPage, setReviewPage] = useState(1);
 
+  const [hasMoreReviews, setHasMoreReviews] = useState(false);
 
+  const [loadingMoreReviews, setLoadingMoreReviews] = useState(false);
 
-  const [error, setError] =
+  const [reviewsError, setReviewsError] = useState('');
 
-    useState('');
+  const [reviewVersion, setReviewVersion] = useState(0);
 
+  const reviewRequestRef = useRef(0);
 
-
-  const [success, setSuccess] =
-
-    useState('');
-
-
-
-  const [rating, setRating] =
-
-    useState(5);
-
-
-
-  const [comment, setComment] =
-
-    useState('');
+  const loadMoreLock = useRef(false);
 
 
 
   // =====================================================
-
   // FETCH COURSE
-
   // =====================================================
-
-
 
   useEffect(() => {
 
+    let cancelled = false;
+
     const fetchCourse = async () => {
+
+      setLoading(true);
+      setError('');
+      setCourse(null);
 
       try {
 
-        const { data } =
+        const { data } = await api.get(`/courses/${id}`);
 
-          await api.get(
-
-            `/courses/${id}`
-
-          );
-
-
-console.log(data.data);
-        setCourse(data.data);
+        if (!cancelled) {
+          setCourse(data.data);
+        }
 
       } catch (err) {
 
-        setError(
-
-          err.message
-
-        );
+        if (!cancelled) {
+          setError(
+            err.response?.data?.message ||
+            'Unable to load course.'
+          );
+        }
 
       } finally {
 
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
 
       }
 
     };
 
-
-
     fetchCourse();
 
-  }, [
+    return () => {
+      cancelled = true;
+    };
 
-    id,
+  }, [id, isAuthenticated, user?._id]);
 
-    isAuthenticated,
 
-  ]);
+  // =====================================================
+  // FETCH REVIEWS
+  // =====================================================
 
+  useEffect(() => {
+
+    fetchReviews();
+
+    return () => {
+      reviewRequestRef.current++;
+    };
+
+  }, [id, isAuthenticated, user?._id]);
 
 
   // =====================================================
@@ -194,461 +197,488 @@ console.log(data.data);
 
   const fetchReviews = async () => {
 
+    const requestId = ++reviewRequestRef.current;
+
     try {
 
       setReviewsLoading(true);
+      setReviewsError('');
+      setHasMoreReviews(false);
+      setReviews([]);
+      setUserReview(null);
 
-
-
-      const { data } =
-
-        await api.get(
-
-          `/reviews/course/${id}`
-
-        );
-
-
-
-      setReviews(
-
-        data.data.reviews || []
-
+      const { data } = await api.get(
+        `/reviews/course/${id}`,
+        {
+          params: {
+            page: 1,
+          },
+        }
       );
 
+      if (requestId !== reviewRequestRef.current) return;
 
+      setReviews(data.data.reviews || []);
 
-      setUserReview(
+      setUserReview(data.data.userReview || null);
 
-        data.data.userReview || null
+      setReviewPage(1);
 
+      setHasMoreReviews(
+        data.data.pagination?.hasMore ?? false
       );
 
+      setReviewVersion((prev) => prev + 1);
 
+      if (data.data.userReview) {
 
-      if (
+        setRating(data.data.userReview.rating);
 
-        data.data.userReview
+        setComment(data.data.userReview.comment);
 
-      ) {
+      } else {
 
-        setRating(
+        setRating(5);
 
-          data.data.userReview.rating
-
-        );
-
-
-
-        setComment(
-
-          data.data.userReview.comment
-
-        );
+        setComment('');
 
       }
 
     } catch (err) {
 
+      if (requestId !== reviewRequestRef.current) return;
+
       console.error(
+        'Fetch reviews failed:',
+        err.response?.data || err.message
+      );
 
-        'Failed to load reviews:',
-
-        err
-
+      setReviewsError(
+        'Unable to load reviews. Please try again.'
       );
 
     } finally {
 
-      setReviewsLoading(false);
+      if (requestId === reviewRequestRef.current) {
+        setReviewsLoading(false);
+      }
 
     }
 
   };
 
 
+  // --> load more review 
+  const loadMoreReviews = async () => {
 
-  useEffect(() => {
+    if (
+      !hasMoreReviews ||
+      reviewsLoading ||
+      loadMoreLock.current
+    ) return;
 
-    fetchReviews();
+    loadMoreLock.current = true;
 
-  }, [id, isAuthenticated]);
+    const requestId = reviewRequestRef.current;
 
+    try {
 
+      setLoadingMoreReviews(true);
 
-  // =====================================================
+      setReviewsError('');
 
-  // FREE ENROLL
+      const nextPage = reviewPage + 1;
 
-  // =====================================================
-
-
-
-  const handleFreeEnroll =
-
-    async () => {
-
-      if (!isAuthenticated) {
-
-        navigate('/login', {
-
-          state: {
-
-            from: `/courses/${id}`,
-
+      const { data } = await api.get(
+        `/reviews/course/${id}`,
+        {
+          params: {
+            page: nextPage,
           },
+        }
+      );
 
-        });
+      if (requestId !== reviewRequestRef.current) return;
+
+      setReviews((prev) => {
+
+        const existingIds = new Set(
+          prev.map((review) => review._id)
+        );
+
+        const newReviews = data.data.reviews.filter(
+          (review) => !existingIds.has(review._id)
+        );
+
+        return [...prev, ...newReviews];
+
+      });
+
+      setReviewPage(nextPage);
+
+      setHasMoreReviews(
+        data.data.pagination.hasMore
+      );
+
+    } catch (err) {
+
+      if (requestId !== reviewRequestRef.current) return;
+
+      console.error('Fetch reviews error:', err);
+
+      console.error('API response:', err.response?.data);
+
+      setReviewsError(
+        'Unable to load reviews. Please try again.'
+      );
+
+    }
+    finally {
+
+      loadMoreLock.current = false;
+
+      setLoadingMoreReviews(false);
+
+    }
+
+  };
 
 
+  // =====================================================
+  // SHOPPING CART AND WISHLIST
+  // =====================================================
 
-        return;
+  const handleAddToCart = async () => {
+    if (!course || course.isEnrolled) return;
+
+    setError('');
+
+    try {
+      await addToCart(course);
+    } catch (err) {
+      setError(
+        err.message || t('shopping.actionFailed')
+      );
+    }
+  };
+
+
+  const handleToggleWishlist = async () => {
+
+    if (!course || course.isEnrolled) return;
+
+    if (!canLearn) {
+      return;
+    }
+
+    if (shoppingDisabled || checkoutLock.current) {
+      return;
+    }
+
+    setError('');
+
+    try {
+
+      if (inCart) {
+
+        // Move course from cart to wishlist
+        await moveToWishlist(course._id);
+
+      } else {
+
+        // Add or remove course from wishlist
+        await toggleWishlist(course);
 
       }
 
+    } catch (err) {
+
+      setError(
+        err.message || t('shopping.actionFailed')
+      );
+
+    }
+  };
 
 
-      setEnrolling(true);
+  // =====================================================
+  // FREE ENROLL
+  // =====================================================
 
-      setError('');
+  const handleFreeEnroll = async () => {
+    if (!isAuthenticated) {
+      navigate('/login', {
+        state: {
+          from: `/courses/${id}`,
+        },
+      });
+
+      return;
+    }
+
+    if (
+      !canLearn ||
+      checkoutLock.current ||
+      paymentPending ||
+      !course ||
+      course.isEnrolled ||
+      course.price !== 0 ||
+      !initialized ||
+      shoppingLoading ||
+      isPending(course._id)
+    ) {
+      return;
+    }
+
+    checkoutLock.current = true;
+
+    setEnrolling(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      await api.post(`/enrollments/free/${id}`);
+
+      setCourse((prev) => ({
+        ...prev,
+        isEnrolled: true,
+      }));
+
+      // Synchronize cart and wishlist
+      removePurchasedCourses([id]);
+
+      setSuccess(
+        t('shopping.enrollmentSuccess', {
+          defaultValue: 'Successfully enrolled!',
+        })
+      );
+
+      navigate(`/learn/${id}`, {
+        replace: true,
+      });
+
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        err.message ||
+        t('shopping.actionFailed')
+      );
+
+    } finally {
+      checkoutLock.current = false;
+      setEnrolling(false);
+    }
+  };
 
 
 
-      try {
+  // =====================================================
+  // PAYMENT — SINGLE COURSE
+  // =====================================================
 
-        await api.post(
+  const handlePayment = async () => {
+    if (!isAuthenticated) {
+      navigate('/login', {
+        state: {
+          from: `/courses/${id}`,
+        },
+      });
 
-          `/enrollments/free/${id}`
+      return;
+    }
 
-        );
+    if (
+      !canLearn ||
+      checkoutLock.current ||
+      paymentPending ||
+      !course ||
+      course.isEnrolled ||
+      course.price <= 0 ||
+      !initialized ||
+      shoppingLoading ||
+      isPending(course._id)
+    ) {
+      return;
+    }
 
+    checkoutLock.current = true;
 
+    setEnrolling(true);
+    setError('');
+    setSuccess('');
 
-        setSuccess(
-
-          'Successfully enrolled! Redirecting...'
-
-        );
-
-
-
-        setCourse((prev) => ({
-
-          ...prev,
-
-          isEnrolled: true,
-
-        }));
-
-
-
-        setTimeout(() => {
-
-          navigate(
-
-            `/learn/${id}`
-
-          );
-
-        }, 1500);
-
-      } catch (err) {
-
-        setError(
-
-          err.message
-
-        );
-
-      } finally {
-
-        setEnrolling(false);
-
-      }
-
+    const releaseCheckout = () => {
+      checkoutLock.current = false;
+      setEnrolling(false);
     };
 
+    let verificationStarted = false;
 
-
-  // =====================================================
-
-  // PAYMENT
-
-  // =====================================================
-
-
-
-  const handlePayment =
-
-    async () => {
-
-      if (!isAuthenticated) {
-
-        navigate('/login', {
-
-          state: {
-
-            from: `/courses/${id}`,
-
-          },
-
-        });
-
-
-
-        return;
-
+    try {
+      // 1. Check Razorpay availability
+      if (!window.Razorpay) {
+        throw new Error(
+          t('shopping.paymentGatewayUnavailable', {
+            defaultValue:
+              'Payment gateway is unavailable. Please try again.',
+          })
+        );
       }
 
-
-
-      setEnrolling(true);
-
-      setError('');
-
-
-
-      try {
-
-        const { data } =
-
-          await api.post(
-
-            '/payments/create-order',
-
-            {
-
-              courseId: id,
-
-            }
-
-          );
-
-
-
-        const orderData =
-
-          data.data;
-
-
-
-        const options = {
-
-          key:
-
-            orderData.keyId ||
-
-            import.meta.env
-
-              .VITE_RAZORPAY_KEY_ID,
-
-
-
-          amount:
-
-            orderData.amount,
-
-
-
-          currency:
-
-            orderData.currency,
-
-
-
-          name: 'CoursePlatform',
-
-
-
-          description:
-
-            orderData.courseTitle,
-
-
-
-          order_id:
-
-            orderData.orderId,
-
-
-
-          handler: async (
-
-            response
-
-          ) => {
-
-            try {
-
-              await api.post(
-
-                '/payments/verify',
-
-                {
-
-                  razorpay_order_id:
-
-                    response.razorpay_order_id,
-
-
-
-                  razorpay_payment_id:
-
-                    response.razorpay_payment_id,
-
-
-
-                  razorpay_signature:
-
-                    response.razorpay_signature,
-
-
-
-                  paymentId:
-
-                    orderData.paymentId,
-
-                }
-
+      // 2. Create single-course payment order
+      const { data } = await api.post(
+        '/payments/create-order',
+        {
+          courseId: id,
+        }
+      );
+
+      const orderData = data.data;
+
+      // 3. Configure Razorpay
+      const options = {
+        key: orderData.keyId,
+
+        amount: orderData.amount,
+
+        currency: orderData.currency,
+
+        name: 'CoursePlatform',
+
+        description: orderData.courseTitle,
+
+        order_id: orderData.orderId,
+
+        // 4. Verify payment
+        handler: async (response) => {
+          verificationStarted = true;
+
+          try {
+            const { data: verification } =
+              await api.post('/payments/verify', {
+                razorpay_order_id:
+                  response.razorpay_order_id,
+
+                razorpay_payment_id:
+                  response.razorpay_payment_id,
+
+                razorpay_signature:
+                  response.razorpay_signature,
+
+                paymentId: orderData.paymentId,
+              });
+
+            // 5. Payment and enrollment completed
+            if (
+              verification.success &&
+              verification.data?.fulfillmentStatus ===
+              'completed'
+            ) {
+              setCourse((prev) => ({
+                ...prev,
+                isEnrolled: true,
+              }));
+
+              // Synchronize cart and wishlist
+              removePurchasedCourses(
+                verification.data.enrolledCourseIds
               );
-
-
 
               setSuccess(
-
-                'Payment successful! Redirecting to course...'
-
-              );
-
-
-
-              setCourse(
-
-                (prev) => ({
-
-                  ...prev,
-
-                  isEnrolled:
-
-                    true,
-
+                t('shopping.paymentSuccess', {
+                  defaultValue:
+                    'Payment successful!',
                 })
-
               );
 
+              navigate(`/learn/${id}`, {
+                replace: true,
+              });
 
-
-              setTimeout(() => {
-
-                navigate(
-
-                  `/learn/${id}`
-
-                );
-
-              }, 1500);
-
-            } catch (err) {
-
-              setError(
-
-                err.message
-
-              );
-
-            } finally {
-
-              setEnrolling(false);
-
+              return;
             }
 
-          },
-
-
-
-          prefill: {
-
-            name: user?.name,
-
-            email: user?.email,
-
-          },
-
-
-
-          theme: {
-
-            color: '#4f46e5',
-
-          },
-
-
-
-          modal: {
-
-            ondismiss: () =>
-
-              setEnrolling(false),
-
-          },
-
-        };
-
-
-
-        const razorpay =
-
-          new window.Razorpay(
-
-            options
-
-          );
-
-
-
-        razorpay.on(
-
-          'payment.failed',
-
-          (response) => {
+            // 6. Payment received but enrollment pending
+            setPaymentPending(true);
 
             setError(
-
-              response.error
-
-                .description ||
-
-              'Payment failed'
-
+              verification.message ||
+              t('shopping.paymentPending', {
+                defaultValue:
+                  'Payment received. Enrollment is pending. Please do not pay again.',
+              })
             );
 
+          } catch (err) {
+            // Payment may already be captured.
+            // Do not allow another payment attempt.
+            setPaymentPending(true);
 
+            setError(
+              t('shopping.verificationFailed', {
+                defaultValue:
+                  'Unable to confirm your payment. Please do not pay again. Contact support.',
+              })
+            );
 
-            setEnrolling(false);
+            console.error(
+              'Payment verification failed:',
+              err.message
+            );
 
+          } finally {
+            releaseCheckout();
           }
+        },
 
-        );
+        // 7. Prefill student information
+        prefill: {
+          name: user?.name,
+          email: user?.email,
+        },
 
+        theme: {
+          color: '#4f46e5',
+        },
 
+        // 8. Handle popup dismissal
+        modal: {
+          ondismiss: () => {
+            if (!verificationStarted) {
+              releaseCheckout();
+            }
+          },
+        },
+      };
 
-        razorpay.open();
+      const razorpay = new window.Razorpay(options);
 
-      } catch (err) {
-
+      // 9. Handle failed payment
+      razorpay.on('payment.failed', () => {
         setError(
-
-          err.message
-
+          t('shopping.paymentFailed', {
+            defaultValue:
+              'Payment failed. Please check your payment details.',
+          })
         );
 
+        // Do not release checkout lock here.
+        // Razorpay may allow retrying inside the popup.
+      });
 
+      // 10. Open Razorpay Checkout
+      razorpay.open();
 
-        setEnrolling(false);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        err.message ||
+        t('shopping.actionFailed')
+      );
 
-      }
-
-    };
+      releaseCheckout();
+    }
+  };
 
 
 
@@ -923,201 +953,6 @@ console.log(data.data);
     };
 
 
-
-  // =====================================================
-
-  // HELPFUL
-
-  // =====================================================
-
-
-
-  const handleHelpful =
-
-    async (
-
-      reviewId,
-
-      helpful
-
-    ) => {
-
-      if (!isAuthenticated) {
-
-        navigate('/login', {
-
-          state: {
-
-            from: `/courses/${id}`,
-
-          },
-
-        });
-
-
-
-        return;
-
-      }
-
-
-
-      try {
-
-        await api.post(
-
-          `/reviews/${reviewId}/helpful`,
-
-          {
-
-            helpful,
-
-          }
-
-        );
-
-
-
-        await fetchReviews();
-
-      } catch (err) {
-
-        setError(
-
-          err.message
-
-        );
-
-      }
-
-    };
-
-
-
-  // =====================================================
-
-  // DATE
-
-  // =====================================================
-
-
-
-  const getRelativeDate = (
-
-    date
-
-  ) => {
-
-    const now =
-
-      new Date();
-
-
-
-    const created =
-
-      new Date(date);
-
-
-
-    const diff =
-
-      now.getTime() -
-
-      created.getTime();
-
-
-
-    const days = Math.floor(
-
-      diff /
-
-      (1000 *
-
-        60 *
-
-        60 *
-
-        24)
-
-    );
-
-
-
-    if (days < 1) {
-
-      return 'today';
-
-    }
-
-
-
-    if (days === 1) {
-
-      return '1 day ago';
-
-    }
-
-
-
-    if (days < 30) {
-
-      return `${days} days ago`;
-
-    }
-
-
-
-    const months =
-
-      Math.floor(
-
-        days / 30
-
-      );
-
-
-
-    if (months === 1) {
-
-      return '1 month ago';
-
-    }
-
-
-
-    if (months < 12) {
-
-      return `${months} months ago`;
-
-    }
-
-
-
-    const years =
-
-      Math.floor(
-
-        months / 12
-
-      );
-
-
-
-    if (years === 1) {
-
-      return '1 year ago';
-
-    }
-
-
-
-    return `${years} years ago`;
-
-  };
-
-
-
   // =====================================================
 
   // STAR DISPLAY
@@ -1272,6 +1107,32 @@ console.log(data.data);
 
     course.ratingCount || 0;
 
+  const inCart = isInCart(course._id);
+
+  const wishlisted = isWishlisted(course._id);
+
+  const shoppingPending = isPending(course._id);
+
+  const shoppingDisabled =
+    shoppingLoading ||
+    !initialized ||
+    shoppingPending ||
+    enrolling ||
+    paymentPending;
+
+
+  const purchaseDisabled =
+    shoppingDisabled ||
+    (isAuthenticated && !canLearn);
+
+  const canWishlist =
+    canLearn &&
+    !course.isEnrolled;
+
+  const wishlistLabel = wishlisted
+    ? t('shopping.removeFromWishlist')
+    : t('shopping.addToWishlist');
+
 
 
   const distribution =
@@ -1352,9 +1213,9 @@ console.log(data.data);
 
         {/* =====================================================
 
-            LEFT SIDE
+              LEFT SIDE
 
-        ===================================================== */}
+          ===================================================== */}
 
 
 
@@ -1428,12 +1289,12 @@ console.log(data.data);
 
             </span>
 
-{/* Course Total Duration */}
-{course.totalDuration > 0 && (
-  <span className="rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-700">
-    {formatDuration(course.totalDuration)}
-  </span>
-)}
+            {/* Course Total Duration */}
+            {course.totalDuration > 0 && (
+              <span className="rounded-full bg-gray-100 px-3 py-1 text-sm font-medium text-gray-700">
+                {formatDuration(course.totalDuration)}
+              </span>
+            )}
 
           </div>
 
@@ -1441,9 +1302,9 @@ console.log(data.data);
 
           {/* =====================================================
 
-              COURSE RATING SUMMARY
+                COURSE RATING SUMMARY
 
-          ===================================================== */}
+            ===================================================== */}
 
 
 
@@ -1690,9 +1551,9 @@ console.log(data.data);
 
           {/* =====================================================
 
-              ABOUT COURSE
+                ABOUT COURSE
 
-          ===================================================== */}
+            ===================================================== */}
 
 
 
@@ -1718,9 +1579,9 @@ console.log(data.data);
 
           {/* =====================================================
 
-              COURSE CONTENT
+                COURSE CONTENT
 
-          ===================================================== */}
+            ===================================================== */}
 
 
 
@@ -1809,10 +1670,10 @@ console.log(data.data);
                             </span>
 
 
-{/* Duration */}
-<span className="text-gray-400">
-  {formatDuration(lesson.duration)}
-</span>
+                            {/* Duration */}
+                            <span className="text-gray-400">
+                              {formatDuration(lesson.duration)}
+                            </span>
 
                           </li>
 
@@ -1836,9 +1697,9 @@ console.log(data.data);
 
           {/* =====================================================
 
-              WRITE REVIEW
+                WRITE REVIEW
 
-          ===================================================== */}
+            ===================================================== */}
 
 
 
@@ -2060,329 +1921,291 @@ console.log(data.data);
 
           {/* =====================================================
 
-              REVIEWS
+                REVIEWS
 
-          ===================================================== */}
+            ===================================================== */}
 
 
+
+          {/* Student Reviews */}
 
           <div className="card">
 
             <h2 className="mb-6 text-xl font-semibold">
-
               Student Reviews
-
             </h2>
 
+            {/* Error Message */}
 
+            {reviewsError && (
+              <p
+                role="alert"
+                className="mb-4 text-sm text-red-600"
+              >
+                {reviewsError}
+              </p>
+            )}
+
+            {/* Reviews Loading */}
 
             {reviewsLoading ? (
 
               <div className="flex justify-center py-10">
-
                 <LoadingSpinner />
-
               </div>
 
-            ) : reviews.length ===
-
-              0 ? (
+            ) : reviews.length === 0 ? (
 
               <div className="py-8 text-center text-gray-500">
 
-                No reviews yet.
+                {reviewsError ? (
 
-              </div>
+                  <button
+                    type="button"
+                    onClick={fetchReviews}
+                    className="text-indigo-600 hover:underline"
+                  >
+                    Retry
+                  </button>
 
-            ) : (
+                ) : (
 
-              <div>
+                  <div className="flex flex-col items-center gap-3 py-8">
 
-                {reviews.map(
+                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-gray-100">
 
-                  (review) => (
-
-                    <div
-
-                      key={
-
-                        review._id
-
-                      }
-
-                      className="border-b border-gray-200 py-6 first:pt-0 last:border-b-0"
-
-                    >
-
-                      <div className="flex gap-4">
-
-                        {/* Avatar */}
-
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gray-900 font-semibold text-white">
-
-                          {review.user?.name
-
-                            ?.charAt(
-
-                              0
-
-                            )
-
-                            ?.toUpperCase() ||
-
-                            'U'}
-
-                        </div>
-
-
-
-                        <div className="min-w-0 flex-1">
-
-                          <div className="mb-1 flex flex-wrap items-center gap-3">
-
-                            <h3 className="font-semibold text-gray-900">
-
-                              {review.user
-
-                                ?.name ||
-
-                                'Student'}
-
-                            </h3>
-
-
-
-                            <span className="text-sm text-gray-400">
-
-                              {getRelativeDate(
-
-                                review.createdAt
-
-                              )}
-
-                            </span>
-
-                          </div>
-
-
-
-                          <div className="mb-3">
-
-                            {renderStars(
-
-                              review.rating
-
-                            )}
-
-                          </div>
-
-
-
-                          <p className="mb-4 whitespace-pre-wrap text-gray-600">
-
-                            {
-
-                              review.comment
-
-                            }
-
-                          </p>
-
-
-
-                          <div className="flex items-center gap-3">
-
-                            <span className="text-sm text-gray-500">
-
-                              Was this review
-
-                              helpful?
-
-                            </span>
-
-
-
-                            <button
-
-                              type="button"
-
-                              onClick={() =>
-
-                                handleHelpful(
-
-                                  review._id,
-
-                                  true
-
-                                )
-
-                              }
-
-                              className={`rounded-full border px-3 py-1.5 text-sm transition ${review.isHelpful
-
-                                ? 'border-primary-600 bg-primary-50 text-primary-600'
-
-                                : 'border-gray-300 text-gray-600 hover:border-primary-500'
-
-                                }`}
-
-                            >
-
-                              👍{' '}
-
-                              {review.helpfulCount ||
-
-                                0}
-
-                            </button>
-
-
-
-                            <button
-
-                              type="button"
-
-                              onClick={() =>
-
-                                handleHelpful(
-
-                                  review._id,
-
-                                  false
-
-                                )
-
-                              }
-
-                              className={`rounded-full border px-3 py-1.5 text-sm transition ${review.isNotHelpful
-
-                                ? 'border-red-500 bg-red-50 text-red-500'
-
-                                : 'border-gray-300 text-gray-600 hover:border-red-400'
-
-                                }`}
-
-                            >
-
-                              👎{' '}
-
-                              {review.notHelpfulCount ||
-
-                                0}
-
-                            </button>
-
-                          </div>
-
-                        </div>
-
-                      </div>
+                      <MessageSquare
+                        size={28}
+                        className="text-gray-400"
+                      />
 
                     </div>
 
-                  )
+                    <h3 className="text-base font-semibold text-gray-900">
+                      No reviews yet
+                    </h3>
+
+                    <p className="text-sm text-gray-500">
+
+                      {course.isEnrolled
+                        ? 'Be the first to share your experience with this course.'
+                        : 'Student reviews will appear here.'}
+
+                    </p>
+
+                  </div>
 
                 )}
 
               </div>
 
+            ) : (
+
+              <>
+
+                {/* Review Cards */}
+
+                <div>
+
+                  {reviews.map((review) => (
+
+                    <ReviewCard
+                      key={`${user?._id || 'guest'}-${reviewVersion}-${review._id}`}
+                      review={review}
+                    />
+
+                  ))}
+
+                </div>
+
+                {/* Show More Reviews */}
+
+                {hasMoreReviews && (
+
+                  <div className="mt-6 flex justify-center">
+
+                    <button
+                      type="button"
+                      onClick={loadMoreReviews}
+                      disabled={loadingMoreReviews}
+                      className="rounded-lg border border-indigo-600 px-6 py-3 text-sm font-semibold text-indigo-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+
+                      {loadingMoreReviews
+                        ? 'Loading...'
+                        : 'Show more reviews'}
+
+                    </button>
+
+                  </div>
+
+                )}
+
+              </>
+
             )}
 
           </div>
-
         </div>
 
-
-
         {/* =====================================================
-
-            RIGHT SIDE
-
-        ===================================================== */}
-
-
+      RIGHT SIDE — PURCHASE CARD
+  ===================================================== */}
 
         <div>
 
           <div className="sticky top-24 card">
 
-            <div className="mb-4 text-3xl font-bold text-primary-600">
+            {/* Course Price */}
 
-              {course.price === 0
+            {!course.isEnrolled && (
 
-                ? 'Free'
+              <div className="mb-4 text-3xl font-bold text-primary-600">
 
-                : formatPrice(
+                {course.price === 0
+                  ? t('shopping.free')
+                  : formatPrice(course.price)}
 
-                  course.price
-
-                )}
-
-            </div>
-
-
-
-            {course.isEnrolled ? (
-
-              <Link
-
-                to={`/learn/${course._id}`}
-
-                className="btn-primary w-full"
-
-              >
-
-                Continue Learning
-
-              </Link>
-
-            ) : (
-
-              <button
-
-                onClick={
-
-                  course.price === 0
-
-                    ? handleFreeEnroll
-
-                    : handlePayment
-
-                }
-
-                disabled={
-
-                  enrolling
-
-                }
-
-                className="btn-primary w-full"
-
-              >
-
-                {enrolling ? (
-
-                  <LoadingSpinner size="sm" />
-
-                ) : course.price ===
-
-                  0 ? (
-
-                  'Enroll for Free'
-
-                ) : (
-
-                  'Pay with Razorpay'
-
-                )}
-
-              </button>
+              </div>
 
             )}
 
 
+            {/* Already Enrolled */}
 
-            {/* Rating in purchase card */}
+            {course.isEnrolled ? (
+
+              <div>
+
+                <p className="mb-4 text-sm font-semibold text-green-600">
+                  ✓ {t('shopping.alreadyEnrolled')}
+                </p>
+
+                <Link
+                  to={`/learn/${course._id}`}
+                  className="btn-primary block w-full text-center"
+                >
+                  {t('learning.continueLearning')}
+                </Link>
+
+              </div>
+
+            ) : (
+
+              <div className="space-y-3">
+
+                {/* Main Action and Wishlist */}
+
+                <div className="flex items-stretch gap-2">
+
+                  {/* Free Course */}
+
+                  {course.price === 0 ? (
+
+                    <button
+                      type="button"
+                      onClick={handleFreeEnroll}
+                      disabled={purchaseDisabled}
+                      className="btn-primary flex min-h-12 flex-1 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {enrolling ? (
+                        <LoadingSpinner size="sm" />
+                      ) : (
+                        t('shopping.enrollFree')
+                      )}
+                    </button>
+
+                  ) : inCart ? (
+
+                    /* Already Added to Cart */
+
+                    <Link
+                      to="/cart"
+                      className="btn-primary flex min-h-12 flex-1 items-center justify-center"
+                    >
+                      {t('shopping.goToCart')}
+                    </Link>
+
+                  ) : (
+
+                    /* Add to Cart */
+
+                    <button
+                      type="button"
+                      onClick={handleAddToCart}
+                      disabled={purchaseDisabled}
+                      className="btn-primary flex min-h-12 flex-1 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {shoppingPending ? (
+                        <LoadingSpinner size="sm" />
+                      ) : (
+                        t('shopping.addToCart')
+                      )}
+                    </button>
+
+                  )}
+
+
+                  {/* Wishlist Heart */}
+
+                  {canWishlist && (
+                    <button
+                      type="button"
+                      onClick={handleToggleWishlist}
+                      disabled={shoppingDisabled}
+                      aria-label={
+                        inCart
+                          ? t('shopping.moveToWishlist')
+                          : wishlistLabel
+                      }
+                      aria-pressed={wishlisted}
+                      title={
+                        inCart
+                          ? t('shopping.moveToWishlist')
+                          : wishlistLabel
+                      }
+                      className={`flex w-12 shrink-0 items-center justify-center rounded-lg border border-indigo-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50 ${wishlisted
+                        ? 'bg-indigo-50 text-indigo-600'
+                        : 'bg-white text-indigo-600'
+                        }`}
+                    >
+                      <FiHeart
+                        size={23}
+                        fill={wishlisted ? 'currentColor' : 'none'}
+                      />
+                    </button>
+                  )}
+
+                </div>
+
+
+                {/* Buy Now — Razorpay Payment */}
+
+                {course.price > 0 && (
+                  <button
+                    type="button"
+                    onClick={handlePayment}
+                    disabled={purchaseDisabled}
+                    className="flex min-h-12 w-full items-center justify-center rounded-lg border border-indigo-600 px-4 py-3 font-semibold text-indigo-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {enrolling ? (
+                      <LoadingSpinner size="sm" />
+                    ) : paymentPending ? (
+                      t('shopping.paymentUnderReview', {
+                        defaultValue: 'Payment under review',
+                      })
+                    ) : (
+                      t('shopping.buyNow')
+                    )}
+                  </button>
+                )}
+
+              </div>
+
+            )}
+
+
+            {/* Existing Rating in Purchase Card */}
 
             {ratingCount > 0 && (
 
@@ -2391,30 +2214,18 @@ console.log(data.data);
                 <div className="flex items-center gap-2">
 
                   <span className="text-lg font-bold text-gray-900">
-
-                    {courseRating.toFixed(
-
-                      1
-
-                    )}
-
+                    {courseRating.toFixed(1)}
                   </span>
 
-
-
-                  {renderStars(
-                    courseRating
-                  )}
+                  {renderStars(courseRating)}
 
                 </div>
 
-
-
                 <p className="mt-1 text-xs text-gray-500">
 
-                  {ratingCount}{' '}
-
-                  ratings
+                  {t('shopping.ratings', {
+                    count: ratingCount,
+                  })}
 
                 </p>
 
@@ -2423,37 +2234,25 @@ console.log(data.data);
             )}
 
 
+            {/* Course Benefits */}
 
             <ul className="mt-6 space-y-2 text-sm text-gray-600">
 
               <li>
-
-                ✓ Full lifetime access
-
+                ✓ {t('shopping.lifetimeAccess')}
               </li>
 
-
-
               <li>
-
-                ✓ Progress tracking
-
+                ✓ {t('shopping.progressTracking')}
               </li>
 
             </ul>
 
           </div>
-
         </div>
-
       </div>
-
     </div>
-
   );
-
 };
-
-
 
 export default CourseDetail;

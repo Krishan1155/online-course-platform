@@ -2,6 +2,7 @@ import asyncHandler from 'express-async-handler';
 import Review from '../models/Review.js';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
+import mongoose from 'mongoose';
 
 
 // ---> Update Course Rating Statistics 
@@ -54,58 +55,110 @@ const updateCourseRating = async (courseId) => {
 // --->Get Course Review  
 // Public
 
+// ---> Get Course Reviews with Pagination
+
 export const getCourseReviews = asyncHandler(async (req, res) => {
+
   const { courseId } = req.params;
 
-  const course = await Course.findById(courseId).select('_id');
+  const page = Math.max(
+    1,
+    parseInt(req.query.page, 10) || 1
+  );
 
-  if (!course) 
-  {
+  const limit = 4;
+
+  const skip = (page - 1) * limit;
+
+  const course = await Course.findById(courseId)
+    .select('_id');
+
+  if (!course) {
     res.status(404);
     throw new Error('Course not found');
   }
 
-  const reviews = await Review.find({
-    course: courseId,
-  })
-    .populate('user', 'name')
-    .sort({ createdAt: -1 });
+  const userId = req.user?._id;
 
-  let userReview = null;
+  // Fetch reviews and user's own review in parallel
 
-  if (req.user) 
-  {
-    userReview = reviews.find((review) => review.user?._id?.toString() === req.user._id.toString());
-  }
+  const [reviews, userReview] = await Promise.all([
 
-  const safeReviews = reviews.map((review) => ({
+    Review.find({ course: courseId })
+      .populate('user', 'name')
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit + 1)
+      .lean(),
+
+    userId && page === 1
+      ? Review.findOne({
+          course: courseId,
+          user: userId,
+        })
+          .select('_id rating comment')
+          .lean()
+      : Promise.resolve(null),
+
+  ]);
+
+  // Check whether more reviews are available
+
+  const hasMore = reviews.length > limit;
+
+  const currentReviews = reviews.slice(0, limit);
+
+  const safeReviews = currentReviews.map((review) => ({
+
     _id: review._id,
+
     rating: review.rating,
-    comment: review.comment,  
+
+    comment: review.comment,
+
     user: review.user,
+
     createdAt: review.createdAt,
+
     helpfulCount: review.helpfulBy.length,
+
     notHelpfulCount: review.notHelpfulBy.length,
-    isHelpful: req.user ? review.helpfulBy.some(
-          (id) => id.toString() === req.user._id.toString()) : false,
-    isNotHelpful: req.user ? 
-    review.notHelpfulBy.some((id) => id.toString() === req.user._id.toString()) : false,
+
+    isHelpful: userId
+      ? review.helpfulBy.some(
+          (id) => String(id) === String(userId)
+        )
+      : false,
+
+    isNotHelpful: userId
+      ? review.notHelpfulBy.some(
+          (id) => String(id) === String(userId)
+        )
+      : false,
+
   }));
+
+  res.set('Cache-Control', 'private, no-store');
 
   res.json({
     success: true,
+
     count: safeReviews.length,
+
     data: {
       reviews: safeReviews,
-      userReview: userReview ? 
-          {
-            _id: userReview._id,
-            rating: userReview.rating,
-            comment: userReview.comment,
-          }
-        : null,
+
+      userReview,
+
+      pagination: {
+        page,
+        limit,
+        hasMore,
+        nextPage: hasMore ? page + 1 : null,
+      },
     },
   });
+
 });
 
 
@@ -266,49 +319,116 @@ export const deleteReview = asyncHandler(async (req, res) => {
 
 // --->  Helpful / Not Helpful
 
-export const markReviewHelpful=asyncHandler(
+// ---> Helpful / Not Helpful / Remove Vote
+
+export const markReviewHelpful = asyncHandler(
   async (req, res) => {
-    const {reviewId}=req.params;
-    const {helpful}=req.body;         // true or false
 
-    const review=await Review.findById(reviewId);
+    const { reviewId } = req.params;
 
-    if(!review) 
-    {
+    const { helpful } = req.body;
+
+    // Validate review ID
+
+    if (!mongoose.isValidObjectId(reviewId)) {
+      res.status(400);
+      throw new Error('Invalid review ID');
+    }
+
+    // true  = Helpful
+    // false = Not Helpful
+    // null  = Remove vote
+
+    if (
+      helpful !== true &&
+      helpful !== false &&
+      helpful !== null
+    ) {
+      res.status(400);
+      throw new Error('Invalid vote');
+    }
+
+    const userId = new mongoose.Types.ObjectId(
+      req.user._id
+    );
+
+    // Remove current user from both voting arrays
+
+    const removePreviousVote = (field) => ({
+      $filter: {
+        input: {
+          $ifNull: [`$${field}`, []],
+        },
+        as: 'voter',
+        cond: {
+          $ne: ['$$voter', userId],
+        },
+      },
+    });
+
+    // Atomically remove previous vote and add new vote
+
+    const review = await Review.findOneAndUpdate(
+
+      { _id: reviewId },
+
+      [
+        {
+          $set: {
+
+            helpfulBy: {
+              $concatArrays: [
+                removePreviousVote('helpfulBy'),
+                helpful === true ? [userId] : [],
+              ],
+            },
+
+            notHelpfulBy: {
+              $concatArrays: [
+                removePreviousVote('notHelpfulBy'),
+                helpful === false ? [userId] : [],
+              ],
+            },
+
+          },
+        },
+      ],
+
+      {
+        new: true,
+        timestamps: false,
+      }
+
+    )
+      .select('helpfulBy notHelpfulBy')
+      .lean();
+
+    if (!review) {
       res.status(404);
       throw new Error('Review not found');
     }
 
-    const userId=req.user._id;
-
-    //Remove the user's previous votes
-
-    review.helpfulBy = review.helpfulBy.filter(
-      (id) => id.toString() !== userId.toString()
-    );
-
-    review.notHelpfulBy = review.notHelpfulBy.filter(
-        (id) => id.toString() !== userId.toString()
-      );
-
-    if(helpful === true) 
-    {
-      review.helpfulBy.push(userId);
-    }
-
-    if(helpful === false) 
-    {
-      review.notHelpfulBy.push(userId);
-    }
-
-    await review.save();
-
     res.json({
+
       success: true,
+
       data: {
+
         helpfulCount: review.helpfulBy.length,
+
         notHelpfulCount: review.notHelpfulBy.length,
+
+        isHelpful: review.helpfulBy.some(
+          (id) => String(id) === String(userId)
+        ),
+
+        isNotHelpful: review.notHelpfulBy.some(
+          (id) => String(id) === String(userId)
+        ),
+
       },
+
     });
+
   }
 );

@@ -17,26 +17,12 @@ for (const directory of [uploadsDir,lessonTempDir,])
 }
 
 // =====================================================
-// THUMBNAIL UPLOAD (LOCAL STORAGE)
+// THUMBNAIL UPLOAD (MEMORY STORAGE)
 // =====================================================
 
-const thumbnailStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    cb(null, uploadsDir);
-  },
-  filename: (_req, file, cb) => {
-    const extension = path.extname(file.originalname).toLowerCase();
+const thumbnailStorage = multer.memoryStorage();
 
-    cb(
-      null,
-      `thumbnail-${Date.now()}-${Math.round(Math.random() * 1e9)}${extension}`
-    );
-  },
-});
-
-//validate thumbnail img
 const imageFilter = (_req, file, cb) => {
-
   const allowedTypes = [
     'image/jpeg',
     'image/png',
@@ -46,17 +32,18 @@ const imageFilter = (_req, file, cb) => {
 
   if (allowedTypes.includes(file.mimetype)) 
   {
-    return cb(null, true); //multer accept the file
-  } 
+    return cb(null, true);
+  }
+
   cb(new Error('Only JPEG, PNG, WEBP, and GIF images are allowed.'));
 };
-
 
 export const uploadThumbnail = multer({
   storage: thumbnailStorage,
   fileFilter: imageFilter,
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5 MB
+    fileSize: 5 * 1024 * 1024,
+    files: 1,
   },
 });
 

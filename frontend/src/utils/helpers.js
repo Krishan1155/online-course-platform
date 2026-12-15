@@ -40,18 +40,32 @@ export const formatDuration = (minutes) => {
 };
 
 
-export const getImageUrl = (path) => {
-  if (!path) return 'https://placehold.co/600x400/indigo/white?text=Course';
-  if (path.startsWith('http')) return path;
-  const base = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:5001';
-  return `${base}${path}`;
-};
-
 export const getLevelColor = (level) => {
   const colors = {
     beginner: 'bg-green-100 text-green-800',
     intermediate: 'bg-yellow-100 text-yellow-800',
     advanced: 'bg-red-100 text-red-800',
   };
+
   return colors[level] || 'bg-gray-100 text-gray-800';
+};
+
+
+
+//----get img from cdn---------------
+export const getImageUrl = (thumbnail) => {
+  if (!thumbnail || typeof thumbnail !== 'string') {
+    return '';
+  }
+
+  // Already a complete URL
+  if (/^https?:\/\//i.test(thumbnail)) {
+    return thumbnail;
+  }
+
+  const cdnUrl = import.meta.env.VITE_CLOUDFRONT_URL;
+
+  if (!cdnUrl) return '';
+
+  return `${cdnUrl.replace(/\/+$/, '')}/${thumbnail.replace(/^\/+/, '')}`;
 };

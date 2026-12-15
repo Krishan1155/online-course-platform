@@ -9,7 +9,7 @@ import Enrollment from '../models/Enrollment.js';
 */
 const recalculateProgress = async (userId, courseId) => {
   // Get all current lessons of this course
-  const lessons = await Lesson.find({course: courseId}).select('_id');
+  const lessons = await Lesson.find({ course: courseId }).select('_id');
 
   // Create a Set containing current lesson IDs
   const lessonIds = new Set(lessons.map((lesson) => lesson._id.toString()));
@@ -20,8 +20,7 @@ const recalculateProgress = async (userId, courseId) => {
   });
 
   // If progress does not exist, create it
-  if (!progress) 
-  {
+  if (!progress) {
     progress = await Progress.create({
       user: userId,
       course: courseId,
@@ -32,8 +31,8 @@ const recalculateProgress = async (userId, courseId) => {
   }
 
 
-    // Keep only completed lesson IDs that still exist in the course.
-    // This also protects us if an admin deletes a lesson.
+  // Keep only completed lesson IDs that still exist in the course.
+  // This also protects us if an admin deletes a lesson.
 
   const validCompletedLessons =
     progress.completedLessons.filter((lessonId) => lessonIds.has(lessonId.toString())
@@ -44,12 +43,10 @@ const recalculateProgress = async (userId, courseId) => {
   const totalLessons = lessons.length;
   const completedLessons = validCompletedLessons.length;
 
-  if (totalLessons === 0) 
-  {
+  if (totalLessons === 0) {
     progress.progressPercentage = 0;
-  } 
-  else 
-  {
+  }
+  else {
     progress.progressPercentage = Math.round((completedLessons / totalLessons) * 100);
   }
 
@@ -69,10 +66,10 @@ export const markLessonComplete = asyncHandler(
     const enrollment = await Enrollment.findOne({
       user: req.user._id,
       course: courseId,
+      status: { $in: ['active', 'completed'] },
     });
 
-    if (!enrollment) 
-    {
+    if (!enrollment) {
       res.status(403);
       throw new Error('You are not enrolled in this course');
     }
@@ -80,8 +77,7 @@ export const markLessonComplete = asyncHandler(
     // Check lesson
     const lesson = await Lesson.findById(lessonId);
 
-    if(!lesson || lesson.course.toString() !== courseId.toString()) 
-    {
+    if (!lesson || lesson.course.toString() !== courseId.toString()) {
       res.status(404);
       throw new Error('Lesson not found in this course');
     }
@@ -93,8 +89,7 @@ export const markLessonComplete = asyncHandler(
     });
 
     // Create progress if it doesn't exist
-    if (!progress) 
-    {
+    if (!progress) {
       progress = await Progress.create({
         user: req.user._id,
         course: courseId,
@@ -110,8 +105,7 @@ export const markLessonComplete = asyncHandler(
       );
 
     //Add the lesson if it is not completed
-    if (!alreadyCompleted) 
-    {
+    if (!alreadyCompleted) {
       progress.completedLessons.push(lessonId);
     }
 
@@ -120,29 +114,27 @@ export const markLessonComplete = asyncHandler(
 
     await progress.save();
 
-    
+
     //  Recalculate using the actual number of lessons
     //  currently present in the database.
-    
+
     progress = await recalculateProgress(
       req.user._id,
       courseId
     );
 
-    
+
     //  Update enrollment status.
 
     // If 100% -> completed
     //  Otherwise -> active
-    if (progress.progressPercentage >= 100) 
-    {
+    if (progress.progressPercentage >= 100) {
       await Enrollment.findByIdAndUpdate(
         enrollment._id,
         { status: 'completed' }
       );
-    } 
-    else if (enrollment.status === 'completed') 
-    {
+    }
+    else if (enrollment.status === 'completed') {
       await Enrollment.findByIdAndUpdate(
         enrollment._id,
         { status: 'active' }
@@ -157,7 +149,7 @@ export const markLessonComplete = asyncHandler(
 );
 
 
- // ---> Get progress of current user for a course
+// ---> Get progress of current user for a course
 
 export const getProgress = asyncHandler(
   async (req, res) => {
@@ -167,10 +159,10 @@ export const getProgress = asyncHandler(
     const enrollment = await Enrollment.findOne({
       user: req.user._id,
       course: courseId,
+      status: { $in: ['active', 'completed'] },
     });
 
-    if (!enrollment) 
-    {
+    if (!enrollment) {
       res.status(403);
       throw new Error('You are not enrolled in this course');
     }
@@ -180,28 +172,27 @@ export const getProgress = asyncHandler(
       courseId
     );
 
-   let lastPlaybackPosition = 0;
+    let lastPlaybackPosition = 0;
 
-  if(lessonId) {
-  const lesson = await Lesson.findOne({
-    _id: lessonId,
-    course: courseId,
-  });
+    if (lessonId) {
+      const lesson = await Lesson.findOne({
+        _id: lessonId,
+        course: courseId,
+      });
 
-  if(!lesson) 
-  {
-    res.status(404);
-    throw new Error('Lesson not found');
-  }
+      if (!lesson) {
+        res.status(404);
+        throw new Error('Lesson not found');
+      }
 
-  progress.playbackPositions ||= [];
+      progress.playbackPositions ||= [];
 
-  const savedPosition = progress.playbackPositions.find(
-  (item) => item.lesson?.toString() === lessonId.toString()
-);
+      const savedPosition = progress.playbackPositions.find(
+        (item) => item.lesson?.toString() === lessonId.toString()
+      );
 
-  lastPlaybackPosition = savedPosition?.currentTime || 0;
-}
+      lastPlaybackPosition = savedPosition?.currentTime || 0;
+    }
 
     await progress.populate(
       'completedLessons',
@@ -226,34 +217,33 @@ export const updateLastAccessed = asyncHandler(
   async (req, res) => {
     const { courseId, lessonId } = req.params;
 
-  const enrollment = await Enrollment.findOne({
-  user: req.user._id,
-  course: courseId,
-});
+    const enrollment = await Enrollment.findOne({
+      user: req.user._id,
+      course: courseId,
+      status: { $in: ['active', 'completed'] },
+    });
 
-if (!enrollment) {
-  res.status(403);
-  throw new Error('You are not enrolled in this course');
-}
+    if (!enrollment) {
+      res.status(403);
+      throw new Error('You are not enrolled in this course');
+    }
 
-  const lesson = await Lesson.findOne({
-  _id: lessonId,
-  course: courseId,
-});
+    const lesson = await Lesson.findOne({
+      _id: lessonId,
+      course: courseId,
+    });
 
-    if (!lesson) 
-  {
-     res.status(404);
-     throw new Error('Lesson not found in this course');
-  }
+    if (!lesson) {
+      res.status(404);
+      throw new Error('Lesson not found in this course');
+    }
 
     let progress = await Progress.findOne({
       user: req.user._id,
       course: courseId,
     });
 
-    if (!progress) 
-    {
+    if (!progress) {
       progress = await Progress.create({
         user: req.user._id,
         course: courseId,
@@ -261,13 +251,12 @@ if (!enrollment) {
         progressPercentage: 0,
         lastAccessedLesson: lessonId,
       });
-    } 
-    else 
-    {
+    }
+    else {
       //Update last accessed lesson
       progress.lastAccessedLesson = lessonId;
 
-    
+
       // Recalculate here as well.
       // This means opening a course after an admin adds lessons will also correct the percentage.
       const lessons = await Lesson.find({
@@ -288,7 +277,7 @@ if (!enrollment) {
         );
 
       progress.progressPercentage =
-        lessons.length > 0 ? Math.round((progress.completedLessons.length / lessons.length) *100)
+        lessons.length > 0 ? Math.round((progress.completedLessons.length / lessons.length) * 100)
           : 0;
 
       await progress.save();
@@ -308,8 +297,7 @@ export const savePlaybackPosition = asyncHandler(async (req, res) => {
   const { courseId, lessonId } = req.params;
   const { currentTime } = req.body;
 
-  if (typeof currentTime !== 'number' || !Number.isFinite(currentTime) || currentTime < 0) 
-  {
+  if (typeof currentTime !== 'number' || !Number.isFinite(currentTime) || currentTime < 0) {
     res.status(400);
     throw new Error('Invalid playback position');
   }
@@ -317,10 +305,10 @@ export const savePlaybackPosition = asyncHandler(async (req, res) => {
   const enrollment = await Enrollment.findOne({
     user: req.user._id,
     course: courseId,
+    status: { $in: ['active', 'completed'] },
   });
 
-  if (!enrollment) 
-  {
+  if (!enrollment) {
     res.status(403);
     throw new Error('You are not enrolled in this course');
   }
@@ -330,8 +318,7 @@ export const savePlaybackPosition = asyncHandler(async (req, res) => {
     course: courseId,
   });
 
-  if (!lesson) 
-  {
+  if (!lesson) {
     res.status(404);
     throw new Error('Lesson not found');
   }
@@ -341,8 +328,7 @@ export const savePlaybackPosition = asyncHandler(async (req, res) => {
     course: courseId,
   });
 
-  if (!progress) 
-  {
+  if (!progress) {
     progress = new Progress({
       user: req.user._id,
       course: courseId,
@@ -353,12 +339,10 @@ export const savePlaybackPosition = asyncHandler(async (req, res) => {
     (item) => item.lesson.toString() === lessonId
   );
 
-  if (existingPosition) 
-  {
+  if (existingPosition) {
     existingPosition.currentTime = currentTime;
-  } 
-  else 
-  {
+  }
+  else {
     progress.playbackPositions.push({
       lesson: lessonId,
       currentTime,

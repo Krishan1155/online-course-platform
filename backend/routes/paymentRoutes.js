@@ -1,23 +1,66 @@
 import express from 'express';
+
 import {
   createOrder,
+  createCartOrder,
   verifyPayment,
   getPaymentHistory,
   getAllPayments,
   getRevenueStats,
 } from '../controllers/paymentController.js';
-import { protect, authorize } from '../middleware/authMiddleware.js';
+
+import {
+  protect,
+  authorize,
+} from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-router.post('/create-order', protect, createOrder);
+// Single course — Buy Now
+router.post(
+  '/create-order',
+  protect,
+  authorize('student', 'admin'),
+  createOrder
+);
 
-router.post('/verify', protect, verifyPayment);
+// Multiple courses — Cart Checkout
+router.post(
+  '/cart/create-order',
+  protect,
+  authorize('student', 'admin'),
+  createCartOrder
+);
 
-router.get('/history', protect, getPaymentHistory);
+// Shared payment verification
+router.post(
+  '/verify',
+  protect,
+  authorize('student', 'admin'),
+  verifyPayment
+);
 
-router.get('/admin/all', protect, authorize('admin'), getAllPayments);
+// Payment history
+router.get(
+  '/history',
+  protect,
+  getPaymentHistory
+);
 
-router.get('/admin/revenue', protect, authorize('admin'), getRevenueStats);
+// Admin payments
+router.get(
+  '/admin/all',
+  protect,
+  authorize('admin'),
+  getAllPayments
+);
+
+// Admin revenue
+router.get(
+  '/admin/revenue',
+  protect,
+  authorize('admin'),
+  getRevenueStats
+);
 
 export default router;

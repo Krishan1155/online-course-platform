@@ -1,15 +1,20 @@
-
+import 'dotenv/config';
 import express from 'express';
-import dotenv from 'dotenv';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 
 import connectDB from './config/db.js';
 
+import { startS3CleanupWorker } from './workers/s3CleanupWorker.js';
+
+import CleanupJob from './models/CleanupJob.js';
+
 import {
   notFound,
   errorHandler,
 } from './middleware/errorMiddleware.js';
+
+
 
 import authRoutes from './routes/authRoutes.js';
 import courseRoutes from './routes/courseRoutes.js';
@@ -20,12 +25,10 @@ import progressRoutes from './routes/progressRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';  
+import cleanupJobRoutes from './routes/cleanupJobRoutes.js';
 
-dotenv.config();
-
-// DATABASE
-
-connectDB();
+import wishlistRoutes from './routes/wishlistRoutes.js';
+import cartRoutes from './routes/cartRoutes.js';
 
 
 // EXPRESS APP
@@ -42,7 +45,8 @@ app.use(cors({
   })
 );
 
-// Parse JSON requests
+
+// Parse JSON requests for other APIs
 app.use(express.json());
 
 // Parse URL-encoded requests
@@ -73,6 +77,9 @@ app.use('/api/progress', progressRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/cleanup-jobs', cleanupJobRoutes);
+app.use('/api/wishlist', wishlistRoutes);
+app.use('/api/cart', cartRoutes);
 
 
 // ERROR HANDLING
@@ -86,19 +93,50 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5001;
 
-const server = app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+const startServer = async () => {
 
-server.on('error', (error) => {
-  if (error.code === 'EADDRINUSE') {
-    console.error(
-      `Port ${PORT} is already in use. Change PORT in backend/.env or stop the process using that port.`
-    );
+  try {
+
+    // Connect to MongoDB first
+    await connectDB();
+
+    // Ensure outbox collection and indexes exist
+    await CleanupJob.createCollection();
+    await CleanupJob.createIndexes();
+
+    const server = app.listen(PORT, () => {
+
+      console.log(`Server running on port ${PORT}`);
+
+      // Start the background worker
+      startS3CleanupWorker();
+
+    });
+
+    server.on('error', (error) => {
+
+      if (error.code === 'EADDRINUSE') {
+
+        console.error(
+          `Port ${PORT} is already in use`
+        );
+
+        process.exit(1);
+      }
+
+      console.error(error);
+      process.exit(1);
+
+    });
+
+  } catch (error) {
+
+    console.error('Server startup failed:', error.message);
+
     process.exit(1);
   }
+};
 
-  throw error;
-});
+startServer();
 
 export default app;

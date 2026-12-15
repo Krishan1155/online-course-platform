@@ -1,10 +1,17 @@
+
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import Alert from '../../components/Alert';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import { GoogleLogin } from '@react-oauth/google';
-import { Eye, EyeOff } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  User,
+  Mail,
+  Lock,
+} from 'lucide-react';
 
 const Register = () => {
   const navigate = useNavigate();
@@ -81,6 +88,7 @@ const Register = () => {
 
           <Alert type="error" message={error} onClose={() => setError('')} />
           <Alert type={verificationUrl ? 'warning' : 'success'} message={success} />
+
           {verificationUrl && (
             <a href={verificationUrl} className="btn-primary mb-4 block text-center">
               Verify account
@@ -89,16 +97,53 @@ const Register = () => {
 
           <form onSubmit={handleSubmit} className="space-y-4">
 
+            {/* Name */}
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Full Name</label>
-              <input name="name" required className="input-field" value={form.name} onChange={handleChange} />
+              <label className="mb-1 block text-sm font-medium text-gray-700">
+                Your name
+              </label>
+
+              <div className="group relative">
+                <User
+                  size={20}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary-600"
+                />
+
+                <input
+                  name="name"
+                  required
+                  type="text"
+                  placeholder="What should we call you?"
+                  className="input-field pl-11"
+                  value={form.name}
+                  onChange={handleChange}
+                />
+              </div>
             </div>
 
+            {/* Email */}
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Email</label>
-              <input name="email" type="email" required className="input-field" value={form.email} onChange={handleChange} />
-            </div>
+              <label className="mb-1 block text-sm font-medium text-gray-700">
+                Email
+              </label>
 
+              <div className="group relative">
+                <Mail
+                  size={20}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary-600"
+                />
+
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  placeholder="Email address"
+                  className="input-field pl-11"
+                  value={form.email}
+                  onChange={handleChange}
+                />
+              </div>
+            </div>
 
             {/* Password */}
             <div>
@@ -107,13 +152,20 @@ const Register = () => {
               </label>
 
               <div className="group relative">
+                <Lock
+                  size={20}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400
+      group-focus-within:text-primary-600"
+                />
+
                 <input
                   name="password"
                   type={showPassword ? 'text' : 'password'}
                   required
-                  className="input-field pr-11"
+                  className="input-field pl-11 pr-11"
                   value={form.password}
                   onChange={handleChange}
+                  placeholder="Password"
                 />
 
                 {form.password.length > 0 && (
@@ -123,7 +175,11 @@ const Register = () => {
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500"
                   >
-                    {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                    {showPassword ? (
+                      <EyeOff size={20} />
+                    ) : (
+                      <Eye size={20} />
+                    )}
                   </button>
                 )}
               </div>
@@ -136,13 +192,20 @@ const Register = () => {
               </label>
 
               <div className="group relative">
+                <Lock
+                  size={20}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400
+      group-focus-within:text-primary-600"
+                />
+
                 <input
                   name="confirmPassword"
                   type={showConfirmPassword ? 'text' : 'password'}
                   required
-                  className="input-field pr-11"
+                  className="input-field pl-11 pr-11"
                   value={form.confirmPassword}
                   onChange={handleChange}
+                  placeholder="Confirm Password"
                 />
 
                 {form.confirmPassword.length > 0 && (
@@ -152,7 +215,11 @@ const Register = () => {
                     aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500"
                   >
-                    {showConfirmPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                    {showConfirmPassword ? (
+                      <EyeOff size={20} />
+                    ) : (
+                      <Eye size={20} />
+                    )}
                   </button>
                 )}
               </div>

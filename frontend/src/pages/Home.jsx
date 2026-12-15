@@ -1,5 +1,8 @@
+
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
 import api from '../api/axios';
 import CourseCard from '../components/CourseCard';
 import LoadingSpinner from '../components/LoadingSpinner';
@@ -29,24 +32,28 @@ const BookIcon = (p) => (
     <path d="M22 5.5A1.5 1.5 0 0 0 20.5 4H13v15h7.5a1.5 1.5 0 0 0 1.5-1.5v-12Z" />
   </Icon>
 );
+
 const PlayIcon = (p) => (
   <Icon {...p}>
     <circle cx="12" cy="12" r="9" />
     <path d="m10 8.5 5 3.5-5 3.5v-7Z" fill="currentColor" />
   </Icon>
 );
+
 const CapIcon = (p) => (
   <Icon {...p}>
     <path d="m2 9 10-5 10 5-10 5L2 9Z" />
     <path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5" />
   </Icon>
 );
+
 const LayersIcon = (p) => (
   <Icon {...p}>
     <path d="m12 3 9 5-9 5-9-5 9-5Z" />
     <path d="m3 13 9 5 9-5" />
   </Icon>
 );
+
 const ChartIcon = (p) => (
   <Icon {...p}>
     <path d="M5 20V12M12 20V5M19 20v-9" />
@@ -54,13 +61,15 @@ const ChartIcon = (p) => (
 );
 
 const features = [
-  { icon: CapIcon, title: 'Expert Instructors', text: 'Learn from industry experts' },
-  { icon: LayersIcon, title: 'Diverse Topics', text: 'Explore skills for your career' },
-  { icon: ChartIcon, title: 'Track Progress', text: 'Learn and grow at your own pace' },
+  { icon: CapIcon, title: 'expertTitle', text: 'expertText' },
+  { icon: LayersIcon, title: 'topicsTitle', text: 'topicsText' },
+  { icon: ChartIcon, title: 'progressTitle', text: 'progressText' },
 ];
 
 /* ---------- page ---------- */
 const Home = () => {
+  const { t } = useTranslation();
+
   const coursesSectionRef = useRef(null);
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -70,7 +79,7 @@ const Home = () => {
     const fetchCourses = async () => {
       try {
         const { data } = await api.get('/courses?sort=price-desc');
-        setCourses(data.data.slice(0, 6));
+        setCourses(data.data.slice(0, 8));
       } catch (error) {
         console.error(error.message);
       } finally {
@@ -94,91 +103,88 @@ const Home = () => {
         hideDefaultCursor
       />
 
-      {/*
-        Hero
-        - On desktop (lg+) the picture takes the right 55% of the hero at its natural
-          shape (never cropped), so the hero is exactly as tall as the picture and the
-          text, centred on the left, scales with the screen width.
-        - On mobile/tablet the picture sits under the text.
-      */}
+      {/* Hero */}
       <section className="relative min-h-[680px] overflow-hidden bg-gradient-to-br from-[#f8f6ff] via-[#f2efff] to-[#e8e3ff] lg:min-h-[min(760px,calc(100vh-70px))]">
         {/* Left: copy */}
         <div className="relative z-10 px-4 pb-6 pt-10 sm:px-6 lg:absolute lg:inset-y-0 lg:left-0 lg:flex lg:w-[52%] lg:flex-col lg:justify-center lg:py-[3vw] lg:pl-[3.3vw] lg:pr-0 lg:pt-[4.5vw] lg:pb-[2vw]">
           <div className="mb-[1.6vw] flex items-center gap-3 max-lg:mb-5">
             <span className="h-0.5 w-12 rounded bg-indigo-600 lg:w-[3.2vw]" />
+
             <span className="text-xs font-medium uppercase tracking-wider text-slate-500 lg:text-[max(11px,0.85vw)]">
-              Your next chapter starts here
+              {t('home.tagline')}
             </span>
           </div>
 
           <h1 className="text-[clamp(2.5rem,11vw,3.75rem)] font-extrabold leading-[1.05] tracking-[-0.03em] text-[#0f0b2e] lg:text-[4.3vw]">
-            Learn new skills.
+            {t('home.heading1')}
             <br />
             <span className="text-indigo-600">
-  Build your future.
-</span>
+              {t('home.heading2')}
+            </span>
           </h1>
 
           <p className="mt-5 max-w-md text-base leading-relaxed text-slate-600 lg:mt-[1.8vw] lg:max-w-[34vw] lg:text-[max(15px,1.25vw)] lg:leading-[1.6]">
-            Learn from expert instructors, practice real skills, and track your progress in one
-            place.
+            {t('home.description')}
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-4 lg:mt-[2.4vw] lg:gap-[1.2vw]">
-  <SpecularButton
-  size="lg"
-  radius={12}
-  tint="#ffffff"
-  tintOpacity={0.12}
-  textColor="#ffffff"
-  lineColor="#ffffff"
-  baseColor="#4f46e5"
-  intensity={1}
-  idleIntensity={0.35}
-  shineSize={10}
-  shineFade={34}
-  thickness={1.2}
-  glow={1}
-  followMouse
-  proximity={250}
-  onClick={() => navigate('/courses')}
->
-  Explore Courses →
-</SpecularButton>
+            <SpecularButton
+              size="lg"
+              radius={12}
+              tint="#ffffff"
+              tintOpacity={0.12}
+              textColor="#ffffff"
+              lineColor="#ffffff"
+              baseColor="#4f46e5"
+              intensity={1}
+              idleIntensity={0.35}
+              shineSize={10}
+              shineFade={34}
+              thickness={1.2}
+              glow={1}
+              followMouse
+              proximity={250}
+              onClick={() => navigate('/courses')}
+            >
+              {t('home.exploreCourses')} →
+            </SpecularButton>
 
-  <SpecularButton
-  size="lg"
-  radius={12}
-  tint="#ffffff"
-  tintOpacity={0.12}
-  textColor="#4f46e5"
-  lineColor="#c7d2fe"
-  baseColor="#ffffff"
-  intensity={0.7}
-  idleIntensity={0.2}
-  shineSize={10}
-  shineFade={34}
-  thickness={1.2}
-  glow={0.5}
-  followMouse
-  proximity={250}
-  onClick={() => navigate('/register')}
->
-  Get Started Free
-</SpecularButton>
-</div>
+            <SpecularButton
+              size="lg"
+              radius={12}
+              tint="#ffffff"
+              tintOpacity={0.12}
+              textColor="#4f46e5"
+              lineColor="#c7d2fe"
+              baseColor="#ffffff"
+              intensity={0.7}
+              idleIntensity={0.2}
+              shineSize={10}
+              shineFade={34}
+              thickness={1.2}
+              glow={0.5}
+              followMouse
+              proximity={250}
+              onClick={() => navigate('/register')}
+            >
+              {t('home.getStarted')}
+            </SpecularButton>
+          </div>
+
           <ul className="mt-9 grid gap-5 sm:grid-cols-3 lg:mt-[2.6vw] lg:flex lg:gap-[2vw]">
             {features.map(({ icon: FeatureIcon, title, text }) => (
               <li key={title} className="flex items-center gap-3 lg:gap-[0.9vw]">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100/80 text-indigo-600 lg:h-[3.1vw] lg:w-[3.1vw]">
                   <FeatureIcon className="h-5 w-5 lg:h-[1.5vw] lg:w-[1.5vw]" />
                 </span>
+
                 <div className="lg:whitespace-nowrap">
                   <p className="text-sm font-bold text-slate-900 lg:text-[max(12px,0.95vw)]">
-                    {title}
+                    {t(`home.${title}`)}
                   </p>
+
                   <p className="text-xs leading-snug text-slate-500 lg:text-[max(10px,0.78vw)]">
-                    {text}
+                    {t(`home.${text}`)}
                   </p>
                 </div>
               </li>
@@ -186,10 +192,10 @@ const Home = () => {
           </ul>
         </div>
 
-        {/* Right: picture (laptop + floating cards) */}
+        {/* Right: picture */}
         <img
           src={heroVisual}
-          alt="CoursePlatform on a laptop showing progress, skills and certificates"
+          alt={t('home.heroImageAlt')}
           draggable="false"
           className="mt-6 block h-auto w-full select-none lg:ml-auto lg:mt-0 lg:w-[60%] lg:translate-y-2 lg:scale-[1.08] lg:origin-right lg:[-webkit-mask-image:linear-gradient(to_right,transparent,#000_8%)] lg:[mask-image:linear-gradient(to_right,transparent,#000_8%)]"
         />
@@ -205,7 +211,7 @@ const Home = () => {
             className="cursor-target text-3xl font-extrabold tracking-tight text-slate-900"
             data-cursor-label=""
           >
-            Find your next skill
+            {t('home.featuredTitle')}
           </h2>
 
           <Link
@@ -213,7 +219,7 @@ const Home = () => {
             className="cursor-target inline-flex items-center gap-2 rounded-xl border border-indigo-300 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50"
             data-cursor-label=""
           >
-            View All Courses <span aria-hidden="true">→</span>
+            {t('home.viewAll')} <span aria-hidden="true">→</span>
           </Link>
         </div>
 
@@ -222,9 +228,15 @@ const Home = () => {
             <LoadingSpinner size="lg" />
           </div>
         ) : (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {courses.map((course) => (
-              <CourseCard key={course._id} course={course} />
+              <div
+                key={course._id}
+                className="cursor-target h-full rounded-2xl"
+                data-cursor-label=""
+              >
+                <CourseCard course={course} />
+              </div>
             ))}
           </div>
         )}

@@ -1,16 +1,18 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useCleanupJobs } from '../context/CleanupJobContext';
 
 const AdminLayout = () => {
   const { user } = useAuth();
 
+  const { failedCount, error } = useCleanupJobs();
+
   const linkClass = ({ isActive }) =>
     `group flex items-center rounded-xl px-4 py-3 text-sm font-medium
     transition-all duration-200 ease-out
-    ${
-      isActive
-        ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
-        : 'text-gray-700 hover:translate-x-1 hover:bg-primary-50 hover:text-primary-700'
+    ${isActive
+      ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20'
+      : 'text-gray-700 hover:translate-x-1 hover:bg-primary-50 hover:text-primary-700'
     }`;
 
   return (
@@ -80,6 +82,24 @@ const AdminLayout = () => {
             <NavLink to="/admin/revenue" className={linkClass}>
               Revenue
             </NavLink>
+
+
+            <NavLink
+              to="/admin/cleanup-jobs"
+              className={linkClass}
+            >
+              <span>Cleanup Jobs</span>
+
+              {failedCount > 0 && (
+                <span
+                  title={error ? 'Failed count may be outdated' : `${failedCount} failed cleanup jobs`}
+                  className="ml-auto flex min-w-[22px] items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white"
+                >
+                  {failedCount > 99 ? '99+' : failedCount}
+                </span>
+              )}
+            </NavLink>
+
           </nav>
         </aside>
 

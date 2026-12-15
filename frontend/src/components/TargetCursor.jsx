@@ -265,49 +265,49 @@ const TargetCursor = ({
 
       const label = labelRef.current;
 
-if (label) {
-  const text =
-    s.showLabel && target
-      ? target.getAttribute('data-cursor-label') || ''
-      : '';
+      if (label) {
+        const text =
+          s.showLabel && target
+            ? target.getAttribute('data-cursor-label') || ''
+            : '';
 
-  if (text && text !== lastLabel) {
-    label.textContent = text;
-    lastLabel = text;
-  }
+        if (text && text !== lastLabel) {
+          label.textContent = text;
+          lastLabel = text;
+        }
 
-  const shown = text ? Math.max(0, Math.min(1, lock.x)) : 0;
-  let labelOpacity = 0;
+        const shown = text ? Math.max(0, Math.min(1, lock.x)) : 0;
+        let labelOpacity = 0;
 
-  if (rect && text) {
-    const labelX = rect.left + rect.width / 2;
-    const labelHeight = label.offsetHeight || 14;
-    const gap = 8;
+        if (rect && text) {
+          const labelX = rect.left + rect.width / 2;
+          const labelHeight = label.offsetHeight || 14;
+          const gap = 8;
 
-    const navigation = document.querySelector(
-      'nav, [role="navigation"], header'
-    );
+          const navigation = document.querySelector(
+            'nav, [role="navigation"], header'
+          );
 
-    const navBottom = navigation
-      ? navigation.getBoundingClientRect().bottom
-      : 0;
+          const navBottom = navigation
+            ? navigation.getBoundingClientRect().bottom
+            : 0;
 
-    const labelY = rect.top - gap;
-    const labelTop = labelY - labelHeight;
+          const labelY = rect.top - gap;
+          const labelTop = labelY - labelHeight;
 
-    // Show only when the label fits completely outside the card
-    // and below the Navbar.
-    if (labelTop >= navBottom + 6) {
-      label.style.transform =
-        `translate3d(${labelX}px, ${labelY}px, 0) ` +
-        'translate(-50%, -100%)';
+          // Show only when the label fits completely outside the card
+          // and below the Navbar.
+          if (labelTop >= navBottom + 6) {
+            label.style.transform =
+              `translate3d(${labelX}px, ${labelY}px, 0) ` +
+              'translate(-50%, -100%)';
 
-      labelOpacity = shown;
-    }
-  }
+            labelOpacity = shown;
+          }
+        }
 
-  label.style.opacity = labelOpacity.toFixed(3);
-}
+        label.style.opacity = labelOpacity.toFixed(3);
+      }
 
       const mix = s.cursorColorOnTarget ? Math.round(Math.max(0, Math.min(1, lock.x)) * 100) : 0;
       const color = mix ? `color-mix(in oklab, ${s.cursorColorOnTarget} ${mix}%, ${s.cursorColor})` : s.cursorColor;
@@ -326,7 +326,9 @@ if (label) {
         ? Math.max(0, navigation.getBoundingClientRect().bottom)
         : 0;
       root.style.clipPath = `inset(${navigationBottom}px 0 0 0)`;
-      root.style.opacity = Math.max(0, Math.min(1, presence.x)).toFixed(3);
+      root.style.opacity = pointer.inside
+        ? Math.max(0, Math.min(1, presence.x)).toFixed(3)
+        : '0';
 
       const resting =
         !pointer.inside &&
@@ -352,10 +354,19 @@ if (label) {
     };
 
     const insideScope = (x, y) => {
+      const node = document.elementFromPoint(x, y);
+
+      // Disable custom cursor inside excluded elements.
+      if (node?.closest('.no-custom-cursor')) {
+        return false;
+      }
+
       const scope = scopeOf();
+
       if (!scope) return true;
 
       const box = scope.getBoundingClientRect();
+
       return (
         x >= box.left &&
         x <= box.right &&
@@ -379,6 +390,9 @@ if (label) {
 
     const onPointerDown = event => {
       if (event.pointerType && event.pointerType !== 'mouse') return;
+
+      if (!insideScope(event.clientX, event.clientY)) return;
+
       pointer.pressed = true;
       wake();
     };
@@ -397,10 +411,21 @@ if (label) {
     };
 
     const onScroll = () => {
-      if (!pointer.inside) return;
-      lockOn(findTarget(pointer.x, pointer.y));
-      wake();
-    };
+  if (!pointer.seen && !pointer.inside) return;
+
+  const inside = insideScope(pointer.x, pointer.y);
+
+  if (inside !== pointer.inside) {
+    pointer.inside = inside;
+    hideCursor();
+  }
+
+  lockOn(
+    inside ? findTarget(pointer.x, pointer.y) : null
+  );
+
+  wake();
+};
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true });

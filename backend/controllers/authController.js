@@ -41,7 +41,7 @@ const getVerificationEmailHtml = (name, url) => `
   </div>
 `;
 
-const getResetPasswordEmailHtml = (name, url) => 
+const getResetPasswordEmailHtml = (name, url) =>
   `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
     <h2>Password Reset Request</h2>
 
@@ -74,18 +74,18 @@ export const register = asyncHandler(async (req, res) => {
 
   const userExists = await User.findOne({ email });
 
-  if (userExists) 
-  {
+  if (userExists) {
     res.status(400);
     throw new Error('User already exists with this email');
   }
 
-  const verificationToken = crypto.randomBytes(32).toString('hex');    
+  const verificationToken = crypto.randomBytes(32).toString('hex');
 
   const user = await User.create({
     name,
     email,
     password,
+    hasPassword: true,
     verificationToken,
     verificationTokenExpire: Date.now() + 24 * 60 * 60 * 1000,  //86,400,000 milliseconds = 24 hour
   });
@@ -102,16 +102,15 @@ export const register = asyncHandler(async (req, res) => {
     });
 
     emailSent = true;
-  } 
-  catch (error) 
-  {
+  }
+  catch (error) {
     console.error('Email send failed:', error.message);
   }
 
   res.status(201).json({
     success: true,
-    message: emailSent ? 
-        'Registration successful. Please check your email to verify your account.'
+    message: emailSent ?
+      'Registration successful. Please check your email to verify your account.'
       : 'Registration successful, but the verification email could not be sent.',
     emailSent,
     data: {
@@ -134,13 +133,16 @@ export const login = asyncHandler(async (req, res) => {
 
   const user = await User.findOne({ email }).select('+password');
 
-  if (!user || !(await user.matchPassword(password))) {
-    res.status(401);
-    throw new Error('Invalid email or password');
-  }
+  if (
+  !user ||
+  user.hasPassword === false ||
+  !(await user.matchPassword(password))
+) {
+  res.status(401);
+  throw new Error('Invalid email or password');
+}
 
-  if (!user.isVerified) 
-  {
+  if (!user.isVerified) {
     res.status(403);
     throw new Error('Please verify your email before logging in');
   }
@@ -160,8 +162,10 @@ export const login = asyncHandler(async (req, res) => {
       _id: user._id,
       name: user.name,
       email: user.email,
+      hasPassword: user.hasPassword,
       role: user.role,
       isVerified: user.isVerified,
+      preferredLanguage: user.preferredLanguage || 'en',
       token: accessToken,
     },
   });
@@ -174,8 +178,7 @@ export const login = asyncHandler(async (req, res) => {
 export const googleLogin = asyncHandler(async (req, res) => {
   const { credential } = req.body;
 
-  if (!credential) 
-  {
+  if (!credential) {
     res.status(400);
     throw new Error('Google credential is required');
   }
@@ -188,46 +191,46 @@ export const googleLogin = asyncHandler(async (req, res) => {
       audience: process.env.GOOGLE_CLIENT_ID,
     });
     payload = ticket.getPayload();
-  } 
-  catch 
-  {
+  }
+  catch {
     res.status(401);
     throw new Error('Invalid Google token');
   }
 
-  if (!payload) 
-  {
+  if (!payload) {
     res.status(401);
     throw new Error('Invalid Google token');
   }
 
   const { email, name, email_verified } = payload;
 
-  if (!email_verified) 
-  {
+  if (!email_verified) {
     res.status(401);
     throw new Error('Google email is not verified');
   }
 
-  let user = await User.findOne({ email: email.toLowerCase() });
+  let user = await User.findOne({
+    email: email.toLowerCase(),
+  });
 
-  if (!user) 
-  {
+  if (!user) {
     user = await User.create({
       name: name || 'Google User',
       email,
       password: crypto.randomBytes(32).toString('hex'),
+      hasPassword: false,
       role: 'student',
       isVerified: true,
     });
-  } 
-  else 
-  {
-    // Unverified account: someone may have pre-registered with this email,
-    // so discard their password and revoke any sessions they hold.
-    if (!user.isVerified) 
-    {
+  } else {
+    if (!user.isVerified) {
       user.password = crypto.randomBytes(32).toString('hex');
+
+      user.hasPassword = false;
+
+      user.resetPasswordToken = undefined;
+      user.resetPasswordExpire = undefined;
+
       await revokeAllUserRefreshTokens(user._id);
     }
 
@@ -250,7 +253,9 @@ export const googleLogin = asyncHandler(async (req, res) => {
       _id: user._id,
       name: user.name,
       email: user.email,
+      hasPassword: user.hasPassword,
       role: user.role,
+      preferredLanguage: user.preferredLanguage || 'en',
       isVerified: user.isVerified,
       token: accessToken,
     },
@@ -264,8 +269,7 @@ export const googleLogin = asyncHandler(async (req, res) => {
 export const refreshAccessToken = asyncHandler(async (req, res) => {
   const oldRefreshToken = req.cookies?.refreshToken;
 
-  if (!oldRefreshToken) 
-  {
+  if (!oldRefreshToken) {
     clearRefreshTokenCookie(res);
     res.status(401);
     throw new Error('Refresh token missing. Please login again.');
@@ -292,8 +296,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
   }
 
   // Reject invalid or expired tokens
-  if (result.status !== 'valid') 
-  {
+  if (result.status !== 'valid') {
     clearRefreshTokenCookie(res);
     res.status(401);
     throw new Error('Invalid or expired refresh token. Please login again.');
@@ -304,8 +307,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
   // Find associated user
   const user = await User.findById(storedToken.user);
 
-  if (!user) 
-  {
+  if (!user) {
     clearRefreshTokenCookie(res);
     res.status(401);
     throw new Error('User not found. Please login again.');
@@ -338,8 +340,7 @@ export const refreshAccessToken = asyncHandler(async (req, res) => {
 export const logout = asyncHandler(async (req, res) => {
   const refreshToken = req.cookies?.refreshToken;
 
-  if (refreshToken) 
-  {
+  if (refreshToken) {
     await revokeRefreshToken(refreshToken);
   }
 
@@ -365,7 +366,7 @@ export const getMe = asyncHandler(async (req, res) => {
 
 // --->Verify Email   
 
-export const verifyEmail = asyncHandler(async (req, res) => { 
+export const verifyEmail = asyncHandler(async (req, res) => {
   const { token } = req.params;
 
   const user = await User.findOne({
@@ -373,8 +374,7 @@ export const verifyEmail = asyncHandler(async (req, res) => {
     verificationTokenExpire: { $gt: Date.now() },
   });
 
-  if (!user) 
-  {
+  if (!user) {
     res.status(400);
     throw new Error('Invalid or expired verification token');
   }
@@ -386,20 +386,20 @@ export const verifyEmail = asyncHandler(async (req, res) => {
   await user.save();
 
   // Generate 15-minute access token
-const accessToken = generateAccessToken(user);
+  const accessToken = generateAccessToken(user);
 
-// Generate 7-day refresh token
-const refreshToken = await createRefreshToken(user._id);
+  // Generate 7-day refresh token
+  const refreshToken = await createRefreshToken(user._id);
 
-// Set refresh token in HTTP-only cookie
-setRefreshTokenCookie(res, refreshToken);
+  // Set refresh token in HTTP-only cookie
+  setRefreshTokenCookie(res, refreshToken);
 
   res.json({
     success: true,
-  message: 'Email verified successfully',
-  data: {
-    token: accessToken,
-  },
+    message: 'Email verified successfully',
+    data: {
+      token: accessToken,
+    },
   });
 });
 
@@ -466,18 +466,18 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 
   const user = await User.findOne({ email });
 
-  if (!user) 
-  {
+  if (!user) {
     res.json({
       success: true,
-      message:'If an account exists with this email, a reset link has been sent'});
-      return; 
+      message: 'If an account exists with this email, a reset link has been sent'
+    });
+    return;
   }
 
   const resetToken = crypto.randomBytes(32).toString('hex');
 
   // Store hashed token in database
-  user.resetPasswordToken = crypto .createHash('sha256') .update(resetToken) .digest('hex');
+  user.resetPasswordToken = crypto.createHash('sha256').update(resetToken).digest('hex');
 
   // Token expires after 1 hour
   user.resetPasswordExpire = Date.now() + 60 * 60 * 1000;
@@ -491,11 +491,10 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     await sendEmail({
       email: user.email,
       subject: 'Password Reset - Course Platform',
-      html: getResetPasswordEmailHtml(user.name,resetUrl),
+      html: getResetPasswordEmailHtml(user.name, resetUrl),
     });
-  } 
-  catch (error) 
-  {
+  }
+  catch (error) {
     console.error('Email failed:', error.message);
 
     user.resetPasswordToken = undefined;
@@ -529,23 +528,267 @@ export const resetPassword = asyncHandler(async (req, res) => {
     resetPasswordExpire: { $gt: Date.now() },
   });
 
-  if (!user) 
-  {
+  if (!user) {
     res.status(400);
     throw new Error('Invalid or expired reset token');
   }
 
   user.password = password;
+  user.hasPassword = true;
+
   user.resetPasswordToken = undefined;
   user.resetPasswordExpire = undefined;
 
   await user.save();
 
   // Revoke all existing login sessions
-   await revokeAllUserRefreshTokens(user._id);
+  await revokeAllUserRefreshTokens(user._id);
 
   res.json({
     success: true,
     message: 'Password reset successful',
+  });
+});
+
+
+
+
+// Update user profile
+
+export const updateProfile = asyncHandler(async (req, res) => {
+  const { name, preferredLanguage } = req.body;
+
+  if (
+    typeof name !== 'string' ||
+    !name.trim() ||
+    name.trim().length > 100
+  ) {
+    res.status(400);
+    throw new Error('Enter a valid name');
+  }
+
+  const supportedLanguages = ['en', 'hi', 'fr'];
+
+  if (!supportedLanguages.includes(preferredLanguage)) {
+    res.status(400);
+    throw new Error('Unsupported language');
+  }
+
+  const user = await User.findByIdAndUpdate(
+    req.user._id,
+    {
+      $set: {
+        name: name.trim(),
+        preferredLanguage,
+      },
+    },
+    {
+      new: true,
+      runValidators: true,
+    }
+  ).select('name email role isVerified avatar preferredLanguage hasPassword');
+
+  if (!user) {
+    res.status(404);
+    throw new Error('User not found');
+  }
+
+  res.status(200).json({
+    success: true,
+    message: 'Profile updated successfully',
+    data: user,
+  });
+});
+
+
+
+// Change password for authenticated user
+
+export const changePassword = asyncHandler(async (req, res) => {
+  const {
+    currentPassword,
+    newPassword,
+    googleCredential,
+    requestChallenge,
+  } = req.body;
+
+  const user = await User.findById(req.user._id)
+    .select(
+      '+password +passwordSetupNonce +passwordSetupNonceExpire'
+    );
+
+  if (!user) {
+    res.status(404);
+    throw new Error('User not found');
+  }
+
+  if (!user.isVerified) {
+    res.status(403);
+    throw new Error('Please verify your account');
+  }
+
+  // Generate a short-lived Google verification challenge
+  if (requestChallenge === true) {
+    if (user.hasPassword !== false) {
+      res.status(400);
+      throw new Error('Current password is required');
+    }
+
+    const nonce = crypto.randomBytes(32).toString('hex');
+
+    user.passwordSetupNonce = crypto
+      .createHash('sha256')
+      .update(nonce)
+      .digest('hex');
+
+    user.passwordSetupNonceExpire =
+      Date.now() + 5 * 60 * 1000;
+
+    await user.save();
+
+    return res.json({
+      success: true,
+      data: { nonce },
+    });
+  }
+
+  // Validate new password
+  if (
+    typeof newPassword !== 'string' ||
+    newPassword.length < 8 ||
+    Buffer.byteLength(newPassword, 'utf8') > 72
+  ) {
+    res.status(400);
+    throw new Error(
+      'Password must contain at least 8 characters and at most 72 bytes'
+    );
+  }
+
+  // CASE 1: User already has a password
+  if (user.hasPassword !== false) {
+    if (
+      typeof currentPassword !== 'string' ||
+      !currentPassword
+    ) {
+      res.status(400);
+      throw new Error('Current password is required');
+    }
+
+    const isPasswordCorrect =
+      await user.matchPassword(currentPassword);
+
+    if (!isPasswordCorrect) {
+      res.status(400);
+      throw new Error('Current password is incorrect');
+    }
+
+    if (await user.matchPassword(newPassword)) {
+      res.status(400);
+      throw new Error(
+        'New password must be different from current password'
+      );
+    }
+  }
+
+  // CASE 2: Google user creating first password
+  else {
+    if (
+      typeof googleCredential !== 'string' ||
+      !googleCredential
+    ) {
+      res.status(400);
+      throw new Error('Google verification is required');
+    }
+
+    if (
+      !user.passwordSetupNonce ||
+      !user.passwordSetupNonceExpire ||
+      user.passwordSetupNonceExpire.getTime() <= Date.now()
+    ) {
+      res.status(400);
+      throw new Error(
+        'Google verification expired. Please try again.'
+      );
+    }
+
+    let payload;
+
+    try {
+      const ticket = await googleClient.verifyIdToken({
+        idToken: googleCredential,
+        audience: process.env.GOOGLE_CLIENT_ID,
+      });
+
+      payload = ticket.getPayload();
+    } catch {
+      res.status(400);
+      throw new Error('Google verification failed');
+    }
+
+    // Verify Google account ownership
+    if (
+      !payload ||
+      !payload.email_verified ||
+      !payload.email ||
+      payload.email.toLowerCase() !==
+        user.email.toLowerCase()
+    ) {
+      res.status(400);
+      throw new Error(
+        'Please verify using your registered Google account'
+      );
+    }
+
+    // Google must be authoritative for the email address
+    if (
+      !payload.email.toLowerCase().endsWith('@gmail.com') &&
+      !payload.hd
+    ) {
+      res.status(400);
+      throw new Error(
+        'Please use Forgot Password to verify your email'
+      );
+    }
+
+    // Verify that the credential belongs to this challenge
+    const receivedNonceHash = crypto
+      .createHash('sha256')
+      .update(payload.nonce || '')
+      .digest('hex');
+
+    if (
+      receivedNonceHash !== user.passwordSetupNonce
+    ) {
+      res.status(400);
+      throw new Error(
+        'Invalid verification challenge. Please try again.'
+      );
+    }
+  }
+
+  // Both cases use the same password update logic
+  user.password = newPassword;
+  user.hasPassword = true;
+
+  // Clear old password reset tokens
+  user.resetPasswordToken = undefined;
+  user.resetPasswordExpire = undefined;
+
+  // Consume Google verification challenge
+  user.passwordSetupNonce = undefined;
+  user.passwordSetupNonceExpire = undefined;
+
+  // Existing middleware hashes the new password
+  await user.save();
+
+  // Revoke existing refresh sessions
+  await revokeAllUserRefreshTokens(user._id);
+
+  clearRefreshTokenCookie(res);
+
+  res.status(200).json({
+    success: true,
+    message:
+      'Password saved successfully. Please login again.',
   });
 });

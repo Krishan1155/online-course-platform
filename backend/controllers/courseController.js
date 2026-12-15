@@ -7,29 +7,21 @@ import Review from '../models/Review.js';
 import Progress from '../models/Progress.js';
 import path from 'node:path';
 import mongoose from 'mongoose';
+import CleanupJob from '../models/CleanupJob.js';
+import Wishlist from '../models/Wishlist.js';
+import Cart from '../models/Cart.js';
 
 import {
-  deleteS3Prefix,
   uploadThumbnailToS3,
   deleteFromS3,
-  createThumbnailUrl,
 } from '../utils/s3.js';
+
+import { formatCourse } from '../utils/formatCourse.js';
 
 import { randomUUID } from 'node:crypto';
 
 
-const formatCourse = (course) => {
-  const courseData = course.toObject
-    ? course.toObject()
-    : course;
 
-  return {
-    ...courseData,
-    thumbnail: courseData.thumbnail?.startsWith('courses/')
-      ? createThumbnailUrl(courseData.thumbnail)
-      : courseData.thumbnail,
-  };
-};
 
 // Update  Course STATISTICS
 
@@ -38,8 +30,8 @@ const updateCourseStats = async (courseId) => {
 
   const totalLessons = lessons.length;
 
-  const totalDuration = lessons.reduce((sum, lesson) => 
-    sum + (lesson.duration || 0),0
+  const totalDuration = lessons.reduce((sum, lesson) =>
+    sum + (lesson.duration || 0), 0
   );
 
   await Course.findByIdAndUpdate(courseId, {
@@ -50,7 +42,10 @@ const updateCourseStats = async (courseId) => {
 
 
 // Get All Published Courses
+// ---> Get All Published Courses
+
 export const getCourses = asyncHandler(async (req, res) => {
+
   const {
     search,
     category,
@@ -61,18 +56,21 @@ export const getCourses = asyncHandler(async (req, res) => {
   } = req.query;
 
   const filter = { isPublished: true };
+
   const searchText = search?.trim();
 
-  if (searchText) 
-  {
-    //Regular expressions (Regex) use special characters to perform pattern matching
-    const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    //It adds a backslash before special Regex characters so they are treated as normal characters.
-    //c++ -> c\\+\\+
+  // ---> Search Courses
 
-    const searchRegex = new RegExp(escapeRegex(searchText),'i');
+  if (searchText) {
 
-    //Search in multiple fields
+    const escapeRegex = (value) =>
+      value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const searchRegex = new RegExp(
+      escapeRegex(searchText),
+      'i'
+    );
+
     filter.$or = [
       { title: searchRegex },
       { description: searchRegex },
@@ -81,72 +79,118 @@ export const getCourses = asyncHandler(async (req, res) => {
     ];
   }
 
-  //adding in filter 
+  // ---> Apply Filters
 
   if (category) filter.category = category;
 
   if (level) filter.level = level;
 
-  if (minPrice !== undefined && minPrice !== '') 
-  {
+  if (minPrice !== undefined && minPrice !== '') {
     filter.price = {
-      //It preserves existing price conditions when adding another condition.
       ...filter.price,
       $gte: Number(minPrice),
     };
   }
 
-  if (maxPrice !== undefined && maxPrice !== '') 
-  {
+  if (maxPrice !== undefined && maxPrice !== '') {
     filter.price = {
       ...filter.price,
       $lte: Number(maxPrice),
     };
   }
 
+  // ---> Sorting
+
   let sortOption = { createdAt: -1 };
 
-  if (sort === 'price-asc') 
-  {
+  if (sort === 'price-asc') {
     sortOption = { price: 1, title: 1 };
-  } 
-  else if (sort === 'price-desc') 
-  {
+  } else if (sort === 'price-desc') {
     sortOption = { price: -1, title: 1 };
-  } 
-  else if (sort === 'title') 
-  {
+  } else if (sort === 'title') {
     sortOption = { title: 1 };
   }
 
-  const courses = await Course.find(filter).sort(sortOption).populate('createdBy', 'name');
+  // ---> Fetch Courses
+
+  const courses = await Course.find(filter)
+    .sort(sortOption)
+    .populate('createdBy', 'name');
 
   let result = courses;
 
-  if (searchText) 
-  {
+  // ---> Search Ranking
+
+  if (searchText) {
+
     const query = searchText.toLowerCase();
 
     const getRank = (course) => {
-    
-    const title = (course.title || '').toLowerCase();
 
-    if (title === query) return 0;
+      const title = (course.title || '').toLowerCase();
 
-    if (title.startsWith(query)) return 1;
+      if (title === query) return 0;
 
-    if (title.includes(query)) return 2;
+      if (title.startsWith(query)) return 1;
 
-  return 3;
+      if (title.includes(query)) return 2;
+
+      return 3;
     };
 
-    result = [...courses].sort((a, b) => getRank(a) - getRank(b)); //puts the lower-ranked number first.
+    result = [...courses].sort(
+      (a, b) => getRank(a) - getRank(b)
+    );
   }
+
+  // ---> Fetch Student Enrollments
+
+  let enrolledCourseIds = new Set();
+
+  if (
+    ['student', 'admin'].includes(req.user?.role) &&
+    result.length > 0
+  ) {
+
+    const enrollments = await Enrollment.find({
+      user: req.user._id,
+
+      course: {
+        $in: result.map((course) => course._id),
+      },
+
+      status: {
+        $in: ['active', 'completed'],
+      },
+
+    })
+      .select('course -_id')
+      .lean();
+
+    enrolledCourseIds = new Set(
+      enrollments.map((item) =>
+        String(item.course)
+      )
+    );
+  }
+
+  // ---> Add Enrollment Status
+
+  const formattedCourses = result.map((course) => ({
+    ...formatCourse(course),
+
+    isEnrolled: enrolledCourseIds.has(
+      String(course._id)
+    ),
+  }));
+
+  // Prevent shared caching of personalized responses
+  res.set('Cache-Control', 'private, no-store');
 
   res.json({
     success: true,
-    count: result.length,
-    data: result.map(formatCourse)
+    count: formattedCourses.length,
+    data: formattedCourses,
   });
 });
 
@@ -158,16 +202,14 @@ export const getCourseById = asyncHandler(async (req, res) => {
   const course = await Course.findById(req.params.id)
     .populate('createdBy', 'name email');
 
-  if (!course) 
-  {
+  if (!course) {
     res.status(404);
     throw new Error('Course not found');
   }
 
-  if (!course.isPublished) 
-  {
-     res.status(404);
-     throw new Error('Course not found');
+  if (!course.isPublished) {
+    res.status(404);
+    throw new Error('Course not found');
   }
 
   const modules = await Module.find({
@@ -189,15 +231,21 @@ export const getCourseById = asyncHandler(async (req, res) => {
 
   let isEnrolled = false;
 
-  if(req.user) 
-  {
-    const enrollment = await Enrollment.findOne({
+  if (['student', 'admin'].includes(req.user?.role)) {
+
+    const enrollment = await Enrollment.exists({
       user: req.user._id,
       course: course._id,
+
+      status: {
+        $in: ['active', 'completed'],
+      },
     });
 
-    isEnrolled = !!enrollment;   //The double exclamation mark converts a value to a Boolean.
+    isEnrolled = !!enrollment;
   }
+
+  res.set('Cache-Control', 'private, no-store');
 
   res.json({
     success: true,
@@ -365,24 +413,19 @@ export const updateCourse = asyncHandler(async (req, res) => {
   }
 
   // Delete previous thumbnail after successful database update
-  if (newThumbnailKey && oldThumbnail) {
 
+  if (newThumbnailKey && oldThumbnail) {
     try {
 
-      // Previous thumbnail stored in S3
-      if (oldThumbnail.startsWith('courses/')) 
-      {
-        await deleteFromS3(oldThumbnail);
-      }
-
-      // Delete previous thumbnail from S3
-      if (oldThumbnail.startsWith('courses/')) 
-      {
+      if (oldThumbnail.startsWith('courses/')) {
         await deleteFromS3(oldThumbnail);
       }
 
     } catch (error) {
-      console.error('Old thumbnail cleanup failed:', error);
+      console.error(
+        'Old thumbnail cleanup failed:',
+        error
+      );
     }
   }
 
@@ -397,45 +440,66 @@ export const updateCourse = asyncHandler(async (req, res) => {
 // ---> Delete Course
 
 
-export const deleteCourse = asyncHandler(async (req, res) => {
+export const deleteCourse = asyncHandler(
+  async (req, res) => {
 
-  const course = await Course.findById(req.params.id);
+    const courseId = req.params.id;
 
-  if (!course) {
-    res.status(404);
-    throw new Error('Course not found');
-  }
+    // Validate course ID
+    if (!mongoose.isValidObjectId(courseId)) {
+      res.status(400);
+      throw new Error('Invalid course ID');
+    }
 
-  const courseId = course._id;
-  const session = await mongoose.startSession();
+    const session = await mongoose.startSession();
 
-  // Delete all related MongoDB records in one transaction
-  try {
-    await session.withTransaction(async () => {
-      await Lesson.deleteMany({ course: courseId }).session(session);
-      await Module.deleteMany({ course: courseId }).session(session);
-      await Review.deleteMany({ course: courseId }).session(session);
-      await Enrollment.deleteMany({ course: courseId }).session(session);
-      await Progress.deleteMany({ course: courseId }).session(session);
+    try {
 
-      await Course.deleteOne({ _id: courseId }).session(session);
+      await session.withTransaction(async () => {
+
+        const course = await Course.findById(courseId).session(session);
+
+        if (!course) {
+          res.status(404);
+          throw new Error('Course not found');
+        }
+
+        // Delete related MongoDB documents
+        await Lesson.deleteMany({ course: course._id, }).session(session);
+        await Module.deleteMany({ course: course._id, }).session(session);
+        await Review.deleteMany({ course: course._id, }).session(session);
+        await Enrollment.deleteMany({ course: course._id, }).session(session);
+        await Progress.deleteMany({ course: course._id, }).session(session);
+        await Wishlist.deleteMany({ course: course._id, }).session(session);
+        await Cart.deleteMany({ course: course._id }).session(session);
+        await Course.deleteOne({ _id: course._id, }).session(session);
+
+
+        // Create outbox job in the SAME transaction
+        await CleanupJob.create(
+          [
+            {
+              courseId: course._id,
+              courseTitle: course.title, // NEW
+              s3Prefix: `courses/${course._id}/`,
+              status: 'PENDING',
+            },
+          ],
+          { session }
+        );
+      });
+    }
+    finally {
+      await session.endSession();
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Course deleted successfully. Media cleanup scheduled.',
+      cleanupStatus: 'PENDING',
     });
-  } finally {
-    await session.endSession();
   }
-
-  // Delete all S3 files belonging to this course
-  try {
-    await deleteS3Prefix(`courses/${courseId}/`);
-  } catch (error) {
-    console.error('S3 course cleanup failed:', error);
-  }
-
-  res.status(200).json({
-    success: true,
-    message: 'Course and all related records deleted successfully',
-  });
-});
+);
 
 
 
@@ -445,7 +509,7 @@ export const getAdminCourses = asyncHandler(async (req, res) => {
 
   const courses = await Course.find()
     //newest first
-    .sort({ createdAt: -1 })    
+    .sort({ createdAt: -1 })
     .populate('createdBy', 'name');
 
   res.json({
@@ -461,8 +525,7 @@ export const getAdminCourses = asyncHandler(async (req, res) => {
 export const getAdminCourseById = asyncHandler(async (req, res) => {
   const course = await Course.findById(req.params.id);
 
-  if (!course) 
-  {
+  if (!course) {
     res.status(404);
     throw new Error('Course not found');
   }

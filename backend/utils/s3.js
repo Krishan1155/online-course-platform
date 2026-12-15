@@ -53,13 +53,22 @@ export const uploadToS3 = async ({filePath,key,contentType,}) => {
 
 
 
-export const uploadThumbnailToS3 = async ({ buffer, key, contentType }) => {
+export const uploadThumbnailToS3 = async ({
+  buffer,
+  key,
+  contentType,
+}) => {
+
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new Error('Invalid or empty thumbnail buffer');
+  }
 
   await s3.send(
     new PutObjectCommand({
       Bucket: bucket,
       Key: key,
       Body: buffer,
+      ContentLength: buffer.length,
       ContentType: contentType,
       CacheControl: 'public, max-age=31536000, immutable',
     })
@@ -143,50 +152,63 @@ export const createThumbnailUrl = (key) => {
 };
 
 
-
 export const deleteS3Prefix = async (prefix) => {
+  // 1. Validate course prefix
+  if (!/^courses\/[a-fA-F0-9]{24}\/$/.test(prefix)) {
+    const error = new Error('Invalid course S3 prefix');
 
-  if (!prefix) 
-  {
-    throw new Error('S3 prefix is required');
+    error.name = 'InvalidCoursePrefix';
+
+    throw error;
   }
 
-  let continuationToken; //for pagination.
-
-  do {
+  // 2. Delete all objects under the course prefix
+  while (true) {
     const listed = await s3.send(
       new ListObjectsV2Command({
         Bucket: bucket,
         Prefix: prefix,
-        ContinuationToken: continuationToken,
+        MaxKeys: 1000,
       })
     );
 
-    const objects=(listed.Contents || []).map((item) => ({ Key: item.Key })).filter((item) => item.Key);
+    const objects = (listed.Contents || [])
+      .filter((item) => item.Key)
+      .map((item) => ({
+        Key: item.Key,
+      }));
 
-    if (objects.length > 0) 
-    {
-      const deleted = await s3.send(
-        new DeleteObjectsCommand({
-          Bucket: bucket,
-          Delete: {
-            Objects: objects,
-            Quiet: false,  //include information about successful deletions in its response.
-          },
-        })
-      );
-
-      if (deleted.Errors?.length) 
-      {
-        throw new Error(
-          `Failed to delete ${deleted.Errors.length} S3 object(s): ${
-            deleted.Errors.map((item) => `${item.Key}: ${item.Message}`).join('; ')}`);
-      }
+    // 3. Empty prefix means cleanup is successful
+    if (objects.length === 0) {
+      return;
     }
 
-    //whether more objects remain beyond the current response.
-    continuationToken = listed.IsTruncated ? 
-           listed.NextContinuationToken : undefined;
-           
-  }while(continuationToken);
+    // 4. Delete objects in batches
+    const deleted = await s3.send(
+      new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: {
+          Objects: objects,
+          Quiet: true,
+        },
+      })
+    );
+
+    // 5. Preserve individual S3 deletion errors
+    if (deleted.Errors?.length > 0) {
+      const error = new Error(
+        `Failed to delete ${deleted.Errors.length} S3 objects`
+      );
+
+      error.name = 'S3BatchDeleteError';
+
+      error.s3Errors = deleted.Errors.map((item) => ({
+        key: item.Key,
+        code: item.Code,
+        message: item.Message,
+      }));
+
+      throw error;
+    }
+  }
 };

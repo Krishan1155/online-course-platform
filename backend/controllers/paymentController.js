@@ -1,86 +1,175 @@
+import mongoose from 'mongoose';
 import crypto from 'crypto';
-import Razorpay from 'razorpay';
 import asyncHandler from 'express-async-handler';
+
 import Course from '../models/Course.js';
 import Payment from '../models/Payment.js';
 import Enrollment from '../models/Enrollment.js';
-import Progress from '../models/Progress.js';
+import User from '../models/User.js';
+import Cart from '../models/Cart.js';
 
+import {
+  createPaymentOrder,
+  getRazorpayInstance,
+  recordCapturedPayment,
+  fulfillPayment,
+  recordFulfillmentFailure,
+} from '../services/paymentService.js';
 
-//helper function 
-const getRazorpayInstance = () => {
-  return new Razorpay({
-    key_id: process.env.RAZORPAY_KEY_ID,
-    key_secret: process.env.RAZORPAY_KEY_SECRET,
-  });
-};
+import {
+  createCourseEnrollments,
+} from '../services/enrollmentService.js';
 
+// ==========================================
+// SINGLE COURSE — BUY NOW
+// ==========================================
 
-//
 export const createOrder = asyncHandler(async (req, res) => {
   const { courseId } = req.body;
 
-  const course = await Course.findById(courseId);
+  try {
+    const order = await createPaymentOrder({
+      userId: req.user._id,
+      courseIds: [courseId],
+      paymentType: 'single',
+    });
 
-  if (!course) 
-  {
-    res.status(404);
-    throw new Error('Course not found');
+    res.json({
+      success: true,
+      data: order,
+    });
+
+  } catch (error) {
+    if (error.statusCode) {
+      res.status(error.statusCode);
+    }
+
+    throw error;
   }
-
-  if (course.price <= 0) 
-  {
-    res.status(400);
-    throw new Error('This course is free. Use direct enrollment.');
-  }
-
-  const existing = await Enrollment.findOne({ user: req.user._id, course: courseId });
-  if (existing) 
-  {
-    res.status(400);
-    throw new Error('Already enrolled in this course');
-  }
-
-  const razorpay = getRazorpayInstance();
-  const amountInPaise = Math.round(course.price * 100);
-
-  const order = await razorpay.orders.create({
-    amount: amountInPaise,
-    currency: 'INR',
-    receipt: `course_${courseId}_${Date.now()}`,
-    notes: {
-      courseId: courseId.toString(),
-      userId: req.user._id.toString(),
-    },
-  });
-
-  const payment = await Payment.create({
-    user: req.user._id,
-    course: courseId,
-    amount: course.price,
-    razorpayOrderId: order.id,
-    status: 'created',
-  });
-
-  res.json({
-    success: true,
-    data: {
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      //The Razorpay Checkout integration needs the public Key ID to initialize the payment window.
-      keyId: process.env.RAZORPAY_KEY_ID,  
-      paymentId: payment._id,
-      courseTitle: course.title,
-    },
-  });
 });
 
+// ==========================================
+// CART CHECKOUT
+// ==========================================
 
+export const createCartOrder = asyncHandler(async (req, res) => {
+  const userId = req.user._id;
 
-/*it verifies the payment signature and, if valid, 
- marks the payment as paid and creates the student's course enrollment.*/
- export const verifyPayment = asyncHandler(async (req, res) => {
+  const cartItems = await Cart.find({
+    user: userId,
+  })
+    .select('course')
+    .lean();
+
+  if (cartItems.length === 0) {
+    res.status(400);
+    throw new Error('Your cart is empty');
+  }
+
+  if (cartItems.length > 100) {
+    res.status(400);
+    throw new Error('Cart limit exceeded');
+  }
+
+  const courseIds = cartItems.map(
+    (item) => item.course
+  );
+
+  const courses = await Course.find({
+    _id: { $in: courseIds },
+    isPublished: true,
+  })
+    .select('_id price')
+    .lean();
+
+  if (courses.length !== courseIds.length) {
+    res.status(409);
+    throw new Error(
+      'One or more courses are unavailable'
+    );
+  }
+
+  const allFree = courses.every(
+    (course) => course.price === 0
+  );
+
+  // Free-only checkout
+  if (allFree) {
+    const session = await mongoose.startSession();
+
+    let enrollments;
+
+    try {
+      await session.withTransaction(async () => {
+        const validCourses = await Course.countDocuments({
+          _id: { $in: courseIds },
+          isPublished: true,
+          price: 0,
+        }).session(session);
+
+        if (validCourses !== courseIds.length) {
+          res.status(409);
+          throw new Error(
+            'Course availability or price has changed'
+          );
+        }
+
+        enrollments = await createCourseEnrollments({
+          userId,
+          courseIds,
+          session,
+        });
+      });
+
+    } finally {
+      await session.endSession();
+    }
+
+    return res.json({
+      success: true,
+      message: 'Free enrollment successful',
+
+      data: {
+        requiresPayment: false,
+        enrollments,
+        enrolledCourseIds: enrollments.map(
+          (enrollment) => enrollment.course
+        ),
+      },
+    });
+  }
+
+  // Paid or mixed checkout
+  try {
+    const order = await createPaymentOrder({
+      userId,
+      courseIds,
+      paymentType: 'cart',
+    });
+
+    res.json({
+      success: true,
+
+      data: {
+        requiresPayment: true,
+        ...order,
+      },
+    });
+
+  } catch (error) {
+    if (error.statusCode) {
+      res.status(error.statusCode);
+    }
+
+    throw error;
+  }
+});
+
+// ==========================================
+// VERIFY PAYMENT
+// ==========================================
+
+export const verifyPayment = asyncHandler(async (req, res) => {
   const {
     razorpay_order_id,
     razorpay_payment_id,
@@ -88,160 +177,408 @@ export const createOrder = asyncHandler(async (req, res) => {
     paymentId,
   } = req.body;
 
-  // Razorpay's signature verification process uses this exact combination
-  const body = `${razorpay_order_id}|${razorpay_payment_id}`;
+  const userId = req.user._id;
 
+  // Validate request
+  if (
+    typeof paymentId !== 'string' ||
+    !mongoose.isValidObjectId(paymentId) ||
+    typeof razorpay_order_id !== 'string' ||
+    !razorpay_order_id ||
+    typeof razorpay_payment_id !== 'string' ||
+    !razorpay_payment_id ||
+    typeof razorpay_signature !== 'string' ||
+    !/^[a-fA-F0-9]{64}$/.test(razorpay_signature)
+  ) {
+    res.status(400);
+    throw new Error('Invalid payment details');
+  }
+
+  // Validate payment ownership
+  const payment = await Payment.findOne({
+    _id: paymentId,
+    user: userId,
+  }).lean();
+
+  if (!payment) {
+    res.status(404);
+    throw new Error('Payment record not found');
+  }
+
+  if (payment.razorpayOrderId !== razorpay_order_id) {
+    res.status(400);
+    throw new Error('Order ID mismatch');
+  }
+
+  // Verify Razorpay signature
   const expectedSignature = crypto
-    .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
-    .update(body)
-    .digest('hex');
+    .createHmac(
+      'sha256',
+      process.env.RAZORPAY_KEY_SECRET
+    )
+    .update(
+      `${payment.razorpayOrderId}|${razorpay_payment_id}`
+    )
+    .digest();
 
-  if (expectedSignature !== razorpay_signature) 
-  {
+  const receivedSignature = Buffer.from(
+    razorpay_signature,
+    'hex'
+  );
+
+  if (
+    !crypto.timingSafeEqual(
+      expectedSignature,
+      receivedSignature
+    )
+  ) {
     res.status(400);
     throw new Error('Invalid payment signature');
   }
 
-  const payment = await Payment.findById(paymentId);
+  // Check existing payment status
+  if (payment.status === 'paid') {
+    if (
+      payment.razorpayPaymentId !== razorpay_payment_id
+    ) {
+      res.status(409);
+      throw new Error('Payment ID mismatch');
+    }
 
-if (!payment) 
-{
-  res.status(404);
-  throw new Error('Payment record not found');
-}
+    // Old payment records need reconciliation
+    if (!payment.fulfillmentStatus) {
+      return res.status(202).json({
+        success: false,
+        paymentReceived: true,
+        message: 'Historical payment requires review',
 
-if (payment.razorpayOrderId !== razorpay_order_id) 
-{
-  res.status(400);
-  throw new Error('Order ID mismatch');
-}
+        data: {
+          paymentId,
+          status: 'paid',
+          fulfillmentStatus: 'requires_review',
+        },
+      });
+    }
 
-//Prevent duplicate verification
-if (payment.status === 'paid') 
-{
-  res.status(400);
-  throw new Error('Payment has already been verified');
-}
-
-payment.razorpayPaymentId = razorpay_payment_id;
-payment.razorpaySignature = razorpay_signature;
-payment.status = 'paid';
-
-await payment.save();
-
-  const existingEnrollment = await Enrollment.findOne({
-    user: payment.user,
-    course: payment.course,
-  });
-
-  if (!existingEnrollment) 
-  {
-    const enrollment = await Enrollment.create({
-      user: payment.user,
-      course: payment.course,
-      payment: payment._id,
-    });
-
-    await Progress.create({
-      user: payment.user,
-      course: payment.course,
-      completedLessons: [],
-      progressPercentage: 0,
-    });
-
-    res.json({
-      success: true,
-      message: 'Payment verified and enrollment successful',
-      data: { payment, enrollment },
-    });
-    return;
+  } else if (payment.status !== 'created') {
+    res.status(409);
+    throw new Error('Invalid payment status');
   }
+
+  // Fetch Razorpay payment only when not already recorded
+  if (payment.status === 'created') {
+    try {
+      const razorpay = getRazorpayInstance();
+
+      const gatewayPayment =
+        await razorpay.payments.fetch(
+          razorpay_payment_id
+        );
+
+      if (gatewayPayment.id !== razorpay_payment_id) {
+        res.status(400);
+        throw new Error('Payment ID mismatch');
+      }
+
+      // Service validates amount, currency and capture status
+      await recordCapturedPayment({
+        paymentId,
+        gatewayPayment,
+      });
+
+    } catch (error) {
+      if (error.statusCode) {
+        res.status(error.statusCode);
+      }
+
+      throw error;
+    }
+  }
+
+  // Complete enrollment
+  let result;
+
+  try {
+    result = await fulfillPayment(paymentId);
+
+  } catch (error) {
+    console.error(
+      'Payment fulfillment failed:',
+      paymentId,
+      error.message
+    );
+
+    let latestPayment;
+
+    try {
+      await recordFulfillmentFailure(
+        paymentId,
+        error
+      );
+
+      latestPayment = await Payment.findById(
+        paymentId
+      ).lean();
+
+    } catch (databaseError) {
+      console.error(
+        'Unable to record fulfillment failure:',
+        databaseError.message
+      );
+
+      // Payment was recorded before fulfillment started
+      return res.status(202).json({
+        success: false,
+        paymentReceived: true,
+
+        message:
+          'Payment received. Enrollment could not be confirmed. Do not pay again.',
+
+        data: {
+          paymentId,
+          fulfillmentStatus: 'pending',
+        },
+      });
+    }
+
+    if (!latestPayment || latestPayment.status !== 'paid') {
+      res.status(409);
+      throw new Error('Payment status has changed');
+    }
+
+    // Another request may have completed enrollment
+    if (
+      latestPayment.fulfillmentStatus === 'completed'
+    ) {
+      result = await fulfillPayment(paymentId);
+
+    } else {
+      const requiresReview =
+        latestPayment.fulfillmentStatus ===
+        'requires_review';
+
+      return res.status(202).json({
+        success: false,
+        paymentReceived: true,
+
+        message: requiresReview
+          ? 'Payment received. Administrative review required.'
+          : 'Payment received. Enrollment is pending.',
+
+        data: {
+          paymentId,
+          status: latestPayment.status,
+          fulfillmentStatus:
+            latestPayment.fulfillmentStatus,
+        },
+      });
+    }
+  }
+
+  // Successful payment and enrollment
+  res.json({
+    success: true,
+    paymentReceived: true,
+
+    message:
+      'Payment verified and enrollment successful',
+
+    data: {
+      payment: result.payment,
+      enrollments: result.enrollments,
+
+      // Backward compatibility with Buy Now
+      enrollment: result.enrollments[0] || null,
+
+      enrolledCourseIds:
+        result.enrolledCourseIds,
+
+      fulfillmentStatus: 'completed',
+    },
+  });
+});
+
+// ==========================================
+// STUDENT PAYMENT HISTORY
+// ==========================================
+
+export const getPaymentHistory = asyncHandler(async (req, res) => {
+  const payments = await Payment.find({
+    user: req.user._id,
+  })
+    .select('-lastFulfillmentError -razorpaySignature')
+    .populate('course', 'title thumbnail')
+    .populate('items.course', 'title thumbnail')
+    .sort({ createdAt: -1 });
 
   res.json({
     success: true,
-    message: 'Payment verified',
-    data: { payment, enrollment: existingEnrollment },
+    data: payments,
   });
 });
 
-
-
-export const getPaymentHistory = asyncHandler(async (req, res) => {
-  const payments = await Payment.find({ user: req.user._id })
-    .populate('course', 'title thumbnail')
-    .sort({ createdAt: -1 });
-
-  res.json({ success: true, data: payments });
-});
-
+// ==========================================
+// ADMIN — GET ALL PAID PAYMENTS
+// ==========================================
 
 export const getAllPayments = asyncHandler(async (req, res) => {
-  const payments = await Payment.find({ status: 'paid' })
+  const payments = await Payment.find({
+    status: 'paid',
+  })
+    .select('-razorpaySignature')
     .populate('user', 'name email')
     .populate('course', 'title')
-    .sort({ createdAt: -1 });
+    .populate('items.course', 'title')
+    .sort({ paidAt: -1, createdAt: -1 });
 
-  res.json({ success: true, data: payments });
+  res.json({
+    success: true,
+    data: payments,
+  });
 });
 
+// ==========================================
+// ADMIN — REVENUE STATISTICS
+// ==========================================
+
 export const getRevenueStats = asyncHandler(async (req, res) => {
-  // 1. Get overall revenue statistics.
-  const paidPayments = await Payment.find({ status: 'paid' })
-    .select('amount')
-    .lean();
-
-  const totalRevenue = paidPayments.reduce(
-    (sum, payment) => sum + payment.amount,
-    0
-  );
-
-  const totalTransactions = paidPayments.length;
-
-  // 2. Get platform statistics.
-  const User = (await import('../models/User.js')).default;
-
-  const [totalEnrollments, totalUsers, totalCourses] =
-    await Promise.all([
-      Enrollment.countDocuments(),
-      User.countDocuments(),
-      Course.countDocuments(),
-    ]);
-
-  // 3. Calculate the last six calendar months.
-  // Includes the current month and the previous five months.
   const now = new Date();
 
   const currentYear = now.getUTCFullYear();
-  const currentMonth = now.getUTCMonth() + 1;
+  const currentMonth = now.getUTCMonth();
 
   const startDate = new Date(
-    Date.UTC(currentYear, currentMonth - 6, 1)
+    Date.UTC(currentYear, currentMonth - 5, 1)
   );
 
-  // 4. Aggregate actual paid revenue for those months.
-  const aggregatedRevenue = await Payment.aggregate([
-    {
-      $match: {
-        status: 'paid',
-        createdAt: {
-          $gte: startDate,
-          $lte: now,
+  const [
+    revenueSummary,
+    totalEnrollments,
+    totalUsers,
+    totalCourses,
+    aggregatedRevenue,
+    recentPayments,
+  ] = await Promise.all([
+
+    // Total revenue and transactions
+    Payment.aggregate([
+      {
+        $match: { status: 'paid' },
+      },
+      {
+        $group: {
+          _id: null,
+
+          totalRevenueInPaise: {
+            $sum: {
+              $ifNull: [
+                '$amountInPaise',
+                { $round: [
+                  { $multiply: ['$amount', 100] },
+                  0,
+                ] },
+              ],
+            },
+          },
+
+          totalTransactions: { $sum: 1 },
         },
       },
-    },
-    {
-      $group: {
-        _id: {
-          year: { $year: '$createdAt' },
-          month: { $month: '$createdAt' },
-        },
-        revenue: { $sum: '$amount' },
-        count: { $sum: 1 },
+    ]),
+
+    Enrollment.countDocuments({
+      status: { $in: ['active', 'completed'] },
+    }),
+
+    User.countDocuments(),
+
+    Course.countDocuments(),
+
+    // Last six months revenue
+    Payment.aggregate([
+      {
+        $match: { status: 'paid' },
       },
-    },
+      {
+        $addFields: {
+          revenueDate: {
+            $ifNull: ['$paidAt', '$createdAt'],
+          },
+        },
+      },
+      {
+        $match: {
+          revenueDate: {
+            $gte: startDate,
+            $lte: now,
+          },
+        },
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$revenueDate' },
+            month: { $month: '$revenueDate' },
+          },
+
+          revenueInPaise: {
+            $sum: {
+              $ifNull: [
+                '$amountInPaise',
+                { $round: [
+                  { $multiply: ['$amount', 100] },
+                  0,
+                ] },
+              ],
+            },
+          },
+
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+
+    // Recent paid payments
+    Payment.aggregate([
+      {
+        $match: { status: 'paid' },
+      },
+      {
+        $addFields: {
+          revenueDate: {
+            $ifNull: ['$paidAt', '$createdAt'],
+          },
+        },
+      },
+      {
+        $sort: { revenueDate: -1 },
+      },
+      {
+        $limit: 10,
+      },
+      {
+        $project: {
+          razorpaySignature: 0,
+        },
+      },
+    ]),
   ]);
 
-  // 5. Index the actual results by year and month.
+  // Populate recent payments
+  await Payment.populate(recentPayments, [
+    { path: 'user', select: 'name email' },
+    { path: 'course', select: 'title' },
+    { path: 'items.course', select: 'title' },
+  ]);
+
+  const summary = revenueSummary[0];
+
+  const totalRevenue =
+    (summary?.totalRevenueInPaise ?? 0) / 100;
+
+  const totalTransactions =
+    summary?.totalTransactions ?? 0;
+
   const revenueMap = new Map(
     aggregatedRevenue.map((item) => [
       `${item._id.year}-${item._id.month}`,
@@ -249,43 +586,37 @@ export const getRevenueStats = asyncHandler(async (req, res) => {
     ])
   );
 
-  // 6. Generate six consecutive months, including months
-  // with no paid transactions.
   const monthlyRevenue = [];
 
+  // Include months with zero revenue
   for (let i = 5; i >= 0; i--) {
     const date = new Date(
-      Date.UTC(currentYear, currentMonth - 1 - i, 1)
+      Date.UTC(currentYear, currentMonth - i, 1)
     );
 
     const year = date.getUTCFullYear();
     const month = date.getUTCMonth() + 1;
 
-    const key = `${year}-${month}`;
-    const existing = revenueMap.get(key);
+    const existing = revenueMap.get(
+      `${year}-${month}`
+    );
 
     monthlyRevenue.push({
       _id: {
         year,
         month,
       },
-      revenue: existing?.revenue ?? 0,
+
+      revenue:
+        (existing?.revenueInPaise ?? 0) / 100,
+
       count: existing?.count ?? 0,
     });
   }
 
-  // 7. Get the ten most recent paid payments.
-  const recentPayments = await Payment.find({
-    status: 'paid',
-  })
-    .populate('user', 'name email')
-    .populate('course', 'title')
-    .sort({ createdAt: -1 })
-    .limit(10);
-
-  // 8. Send the response.
   res.json({
     success: true,
+
     data: {
       totalRevenue,
       totalTransactions,

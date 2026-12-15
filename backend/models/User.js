@@ -14,7 +14,7 @@ const userSchema = new mongoose.Schema(
       required: [true, 'Email is required'],
       unique: true,
       lowercase: true,
-      trim: true, 
+      trim: true,
     },
 
     password: {
@@ -50,6 +50,27 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+
+    preferredLanguage: {
+      type: String,
+      enum: ['en', 'hi', 'fr'],
+      default: 'en',
+    },
+
+    hasPassword: {
+      type: Boolean,
+      default: true,
+    },
+
+    passwordSetupNonce: {
+  type: String,
+  select: false,
+},
+
+passwordSetupNonceExpire: {
+  type: Date,
+  select: false,
+},
   },
 
   { timestamps: true }
@@ -62,10 +83,11 @@ userSchema.pre('save', async function (next) {
   next();
 });
 
-userSchema.methods.matchPassword = async function (enteredPassword) 
-{
+userSchema.methods.matchPassword = async function (enteredPassword) {
   return bcrypt.compare(enteredPassword, this.password);
 };
+
+userSchema.set('optimisticConcurrency', true);
 
 const User = mongoose.model('User', userSchema);
 

@@ -97,7 +97,7 @@ const Courses = () => {
       ) : courses.length === 0 ? (
         <div className="py-16 text-center text-gray-500">No courses found matching your criteria.</div>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {courses.map((course) => (
             <CourseCard key={course._id} course={course} />
           ))}

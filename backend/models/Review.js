@@ -43,6 +43,7 @@ const reviewSchema = new mongoose.Schema(
       },
     ],
   },
+  
   {
     timestamps: true,
   }
@@ -58,6 +59,14 @@ reviewSchema.index(
     unique: true,
   }
 );
+
+// Index for review pagination
+
+reviewSchema.index({
+  course: 1,
+  createdAt: -1,
+  _id: -1,
+});
 
 const Review = mongoose.model('Review', reviewSchema);
 

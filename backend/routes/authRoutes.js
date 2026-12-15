@@ -11,6 +11,8 @@ import {
   forgotPassword,
   resetPassword,
   refreshAccessToken,
+  updateProfile,
+  changePassword,
 } from '../controllers/authController.js';
 
 import { protect } from '../middleware/authMiddleware.js';
@@ -28,6 +30,12 @@ router.post('/refresh', refreshAccessToken);
 router.post('/logout', logout);
 
 router.get('/me', protect, getMe);
+
+router.get('/me', protect, getMe);
+
+router.patch('/profile', protect, updateProfile);
+
+router.patch('/change-password', protect, changePassword);
 
 router.get('/verify-email/:token', verifyEmail);
 

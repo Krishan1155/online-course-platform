@@ -20,7 +20,7 @@ router.get('/admin/:id', protect, authorize('admin'), getAdminCourseById);
 
 router.get('/categories', getCategories);
 
-router.get('/', getCourses);
+router.get('/', optionalProtect, getCourses);
 
 router.get('/:id', optionalProtect, getCourseById);
 

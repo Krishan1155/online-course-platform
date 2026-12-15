@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import MainLayout from './layouts/MainLayout';
 import AdminLayout from './layouts/AdminLayout';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -23,57 +23,102 @@ import AdminUsers from './pages/admin/Users';
 import AdminEnrollments from './pages/admin/Enrollments';
 import AdminRevenue from './pages/admin/Revenue';
 
+import FailedCleanupJobs from './pages/admin/FailedCleanupJobs';
+import { CleanupJobProvider } from './context/CleanupJobContext';
 
+import ProfileLayout from './layouts/ProfileLayout';
+import EditProfile from './pages/profile/EditProfile';
+import AccountSecurity from './pages/profile/AccountSecurity';
+
+import { ShoppingProvider } from './context/ShoppingContext';
+
+import ShoppingCart from './pages/student/ShoppingCart';
 
 function App() {
   return (
-    <>
-    <Routes>
-      <Route element={<MainLayout />}>
-        <Route path="/" element={<Home />} />
-        <Route path="/courses" element={<Courses />} />
-        <Route path="/courses/:id" element={<CourseDetail />} />
-        <Route
-          path="/my-courses"
-          element={
-            <ProtectedRoute>
-              <MyCourses />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/learn/:courseId"
-          element={
-            <ProtectedRoute>
-              <Learn />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/reset-password/:token" element={<ResetPassword />} />
-        <Route path="/verify-email/:token" element={<VerifyEmail />} />
-      </Route>
+    <ShoppingProvider>
+      <Routes>
+        <Route element={<MainLayout />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/courses" element={<Courses />} />
+          <Route path="/courses/:id" element={<CourseDetail />} />
 
-      <Route
-        path="/admin"
-        element={
-          <ProtectedRoute adminOnly>
-            <AdminLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<AdminDashboard />} />
-        <Route path="courses" element={<AdminCourses />} />
-        <Route path="courses/create" element={<CreateCourse />} />
-        <Route path="courses/edit/:id" element={<EditCourse />} />
-        <Route path="users" element={<AdminUsers />} />
-        <Route path="enrollments" element={<AdminEnrollments />} />
-        <Route path="revenue" element={<AdminRevenue />} />
-      </Route>
-    </Routes>
-    </>
+          {/* Shopping Cart - Public Route */}
+          <Route path="/cart" element={<ShoppingCart />} />
+
+
+          <Route
+            path="/my-courses"
+            element={
+              <ProtectedRoute>
+                <MyCourses />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/learn/:courseId"
+            element={
+              <ProtectedRoute>
+                <Learn />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password/:token" element={<ResetPassword />} />
+          <Route path="/verify-email/:token" element={<VerifyEmail />} />
+
+          {/* Profile and Account Security */}
+
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <ProfileLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route
+              index
+              element={<Navigate to="edit" replace />}
+            />
+
+            <Route
+              path="edit"
+              element={<EditProfile />}
+            />
+
+            <Route
+              path="account"
+              element={<AccountSecurity />}
+            />
+          </Route>
+        </Route>
+
+
+        {/* This ensures polling runs only inside the authenticated admin panel, not when students or unauthenticated visitors browse your website. */}
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute adminOnly>
+              <CleanupJobProvider>
+                <AdminLayout />
+              </CleanupJobProvider>
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<AdminDashboard />} />
+          <Route path="courses" element={<AdminCourses />} />
+          <Route path="courses/create" element={<CreateCourse />} />
+          <Route path="courses/edit/:id" element={<EditCourse />} />
+          <Route path="users" element={<AdminUsers />} />
+          <Route path="enrollments" element={<AdminEnrollments />} />
+          <Route path="revenue" element={<AdminRevenue />} />
+          <Route path="cleanup-jobs" element={<FailedCleanupJobs />} />
+        </Route>
+      </Routes>
+    </ShoppingProvider>
   );
 }
 

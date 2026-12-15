@@ -1,4 +1,15 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+
+import {
+  Heart,
+  Star
+} from 'lucide-react';
+
+import { useAuth } from '../context/AuthContext';
+import { useShopping } from '../context/ShoppingContext';
+
 import {
   formatPrice,
   getImageUrl,
@@ -6,90 +17,343 @@ import {
   formatDuration,
 } from '../utils/helpers';
 
+
+
+// ---> Course Card
+
 const CourseCard = ({ course }) => {
+
+  const { canLearn, isAuthenticated } = useAuth();
+
+  const { t } = useTranslation();
+
+  const {
+    isInCart,
+    isWishlisted,
+    isPending,
+    addToCart,
+    toggleWishlist,
+    moveToWishlist,
+    initialized,
+    loading,
+  } = useShopping();
+
+  const [error, setError] = useState('');
+
   const rating = Number(course.ratingAverage || 0);
-  const ratingCount = course.ratingCount || 0;
-  const instructor = String(course.instructor || '');
+
+  const ratingCount = Number(course.ratingCount || 0);
+
+  const inCart = isInCart(course._id);
+
+  const wishlisted = isWishlisted(course._id);
+
+  const pending = isPending(course._id);
+
+  const disabled = loading || !initialized || pending;
+
+  const canWishlist = canLearn && !course.isEnrolled;
+
+  const canPurchase = (!isAuthenticated || canLearn) && !course.isEnrolled;
+
+  const courseUrl = `/courses/${course._id}`;
+
+
+  // ---> Automatically hide error after 3 seconds
+
+  useEffect(() => {
+
+    if (!error) return;
+
+    const timer = setTimeout(() => {
+      setError('');
+    }, 3000);
+
+    return () => clearTimeout(timer);
+
+  }, [error]);
+
+
+  // ---> Handle Wishlist
+
+  const handleWishlist = async () => {
+
+    if (!canWishlist || disabled) return;
+
+    setError('');
+
+    try {
+
+      if (inCart) {
+
+        // Move course from cart to wishlist
+        await moveToWishlist(course._id);
+
+      } else {
+
+        // Add or remove course from wishlist
+        await toggleWishlist(course);
+
+      }
+
+    } catch (err) {
+
+      setError(
+        err.message ||
+        t('shopping.actionFailed')
+      );
+
+    }
+  };
+
+  // ---> Handle Add to Cart
+
+  const handleAddToCart = async () => {
+
+    if (!canPurchase || disabled) return;
+
+    setError('');
+
+    try {
+
+      await addToCart(course);
+
+    } catch (err) {
+
+      setError(
+        err.message ||
+        t('shopping.actionFailed')
+      );
+    }
+  };
+
+
+  const wishlistLabel = wishlisted
+    ? t('shopping.removeFromWishlist')
+    : t('shopping.addToWishlist');
+
 
   return (
-    <Link
-      to={`/courses/${course._id}`}
-      className="cursor-target group flex h-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-xl hover:shadow-indigo-100/70"
-      data-cursor-label="View Course"
+    <article
+      className="group relative flex h-full flex-col rounded-2xl border border-gray-200 bg-white p-4 transition-colors duration-200 hover:bg-gray-50"
     >
-      {/* Thumbnail */}
-      <div className="relative aspect-video max-h-56 w-full overflow-hidden bg-gradient-to-br from-indigo-100 via-violet-100 to-fuchsia-100">
-        <img
-          src={getImageUrl(course.thumbnail)}
-          alt={course.title}
-          loading="lazy"
-          onError={(e) => {
-            e.currentTarget.style.display = 'none';
-          }}
-          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-        />
 
-        {/* Level badge sits on the image */}
+      {/* Thumbnail */}
+
+      <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-gray-100">
+
+        <Link
+          to={courseUrl}
+          className="block h-full w-full"
+        >
+          {course.thumbnail && (
+            <img
+              src={getImageUrl(course.thumbnail)}
+              alt={course.title}
+              loading="lazy"
+              decoding="async"
+              className="h-full w-full object-cover"
+            />
+          )}
+        </Link>
+
+
+        {/* Course Level */}
+
         <span
-          className={`absolute left-3 top-3 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize shadow-sm ring-1 ring-white/70 ${getLevelColor(
+          className={`pointer-events-none absolute left-3 top-3 rounded-full px-2.5 py-1 text-xs font-semibold capitalize shadow-sm ${getLevelColor(
             course.level
           )}`}
         >
-          {course.level}
+          {t(`shopping.levels.${course.level}`, {
+            defaultValue: course.level,
+          })}
         </span>
+
+
+        {/* Wishlist Button — Students Only */}
+
+        {canWishlist && (
+          <button
+            type="button"
+            onClick={handleWishlist}
+            disabled={disabled}
+            title={
+              inCart
+                ? t('shopping.moveToWishlist')
+                : wishlistLabel
+            }
+            aria-label={
+              inCart
+                ? t('shopping.moveToWishlist')
+                : wishlistLabel
+            }
+            aria-pressed={wishlisted}
+            className="absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-indigo-600 bg-white text-indigo-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed"
+          >
+            <Heart
+              size={17}
+              strokeWidth={1.7}
+              fill={wishlisted ? 'currentColor' : 'none'}
+            />
+          </button>
+        )}
       </div>
 
-      {/* Content */}
-      <div className="flex flex-1 flex-col p-4">
+
+      {/* Course Content */}
+
+      <div className="flex flex-1 flex-col pt-4">
+
+        {/* Category */}
+
         {course.category && (
           <p className="mb-1 truncate text-xs font-semibold uppercase tracking-wide text-indigo-600">
             {course.category}
           </p>
         )}
 
-        <h3 className="line-clamp-2 min-h-[2.75rem] text-base font-semibold leading-snug text-gray-900 transition-colors group-hover:text-primary-600">
-          {course.title}
-        </h3>
+
+        {/* Course Title */}
+
+        <Link to={courseUrl}>
+          <h3 className="line-clamp-2 min-h-[2.75rem] text-base font-bold leading-snug text-gray-900 transition-colors hover:text-indigo-600">
+            {course.title}
+          </h3>
+        </Link>
+
 
         {/* Instructor */}
-        <div className="mt-2 flex items-center gap-2">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold uppercase text-indigo-600">
-            {instructor.charAt(0) || '?'}
-          </span>
-          <span className="truncate text-sm text-gray-500">{instructor}</span>
-        </div>
 
-        {/* COURSE RATING (fixed height so every card lines up) */}
-        <div className="mt-3 flex h-5 items-center gap-1.5">
+        <p className="mt-2 truncate text-xs text-gray-500">
+          {course.instructor}
+        </p>
+
+
+        {/* Course Rating */}
+
+        <div className="mb-2 mt-4 flex flex-wrap items-center gap-1.5">
+
           {ratingCount > 0 ? (
             <>
-              <span className="text-sm leading-none text-amber-500">★</span>
-              <span className="text-sm font-semibold text-gray-900">
+              <span className="inline-flex items-center gap-1.5 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600">
+
+                <Star
+                  size={13}
+                  className="fill-amber-500 text-amber-500"
+                />
+
                 {rating.toFixed(1)}
+
               </span>
-              <span className="text-xs text-gray-500">({ratingCount})</span>
+
+              <span className="rounded border border-gray-200 px-2 py-1 text-xs text-gray-500">
+                {t('shopping.ratingCount', {
+                  count: ratingCount,
+                  defaultValue: '{{count}} ratings',
+                })}
+              </span>
             </>
           ) : (
-            <span className="text-xs text-gray-400">No ratings yet</span>
+            <span className="rounded border border-gray-200 px-2 py-1 text-xs text-gray-500">
+              {t('shopping.noRatings')}
+            </span>
           )}
+
         </div>
 
-        {/* Footer pinned to the bottom of the card */}
-        <div className="mt-auto flex items-center justify-between border-t border-gray-100 pt-3">
-          <span
-            className={`text-lg font-bold ${
-              course.price === 0 ? 'text-emerald-600' : 'text-primary-600'
-            }`}
+
+        {/* Course Information */}
+
+        <p className="mb-4 mt-2 text-xs text-gray-500">
+          {t('shopping.lessons', {
+            count: course.totalLessons || 0,
+          })}
+
+          {' · '}
+
+          {formatDuration(course.totalDuration)}
+        </p>
+
+
+        {/* Error Message */}
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-3 rounded-md bg-red-50 p-2 text-xs text-red-600"
           >
-            {course.price === 0 ? 'Free' : formatPrice(course.price)}
-          </span>
+            {error}
+          </div>
+        )}
 
-          <span className="text-xs text-gray-500">
-            {course.totalLessons || 0} lessons · {formatDuration(course.totalDuration)}
-          </span>
+
+        {/* Price and Cart Button */}
+
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+
+          {course.isEnrolled && canLearn ? (
+
+            <span className="text-sm font-semibold text-green-600">
+              ✓ {t('shopping.alreadyEnrolled', {
+                defaultValue: 'Already enrolled',
+              })}
+            </span>
+
+          ) : (
+
+            <span className="text-lg font-bold text-gray-900">
+              {course.price === 0
+                ? t('shopping.free')
+                : formatPrice(course.price)}
+            </span>
+
+          )}
+
+          {course.isEnrolled && canLearn ? (
+
+            <Link
+              to={`/learn/${course._id}`}
+              className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700"
+            >
+              {t('shopping.startLearning', {
+                defaultValue: 'Start learning',
+              })}
+            </Link>
+
+          ) : canPurchase ? (
+
+            inCart ? (
+
+              <Link
+                to="/cart"
+                className="inline-flex items-center justify-center rounded-lg border border-indigo-600 px-4 py-2.5 text-sm font-bold text-indigo-600 transition-colors hover:bg-indigo-50"
+              >
+                {t('shopping.goToCart')}
+              </Link>
+
+            ) : (
+
+              <button
+                type="button"
+                onClick={handleAddToCart}
+                disabled={disabled}
+                className="inline-flex items-center justify-center rounded-lg border border-indigo-600 px-4 py-2.5 text-sm font-bold text-indigo-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {pending
+                  ? t('shopping.processing')
+                  : t('shopping.addToCart')}
+              </button>
+
+            )
+
+          ) : null}
+
         </div>
+
       </div>
-    </Link>
+
+    </article>
   );
 };
 
