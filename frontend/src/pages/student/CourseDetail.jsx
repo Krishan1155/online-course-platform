@@ -20,11 +20,13 @@ import { useShopping } from '../../context/ShoppingContext';
 import { useTranslation } from 'react-i18next';
 import { FiHeart } from 'react-icons/fi';
 
-
-
+import LoadingSpinner from '../../components/LoadingSpinner';
 import Alert from '../../components/Alert';
 
-import LoadingSpinner from '../../components/LoadingSpinner';
+import {
+  CourseDetailSkeleton,
+  ReviewsSkeleton,
+} from '../../components/Skeletons';
 
 
 
@@ -1014,17 +1016,7 @@ const CourseDetail = () => {
 
 
   if (loading) {
-
-    return (
-
-      <div className="flex justify-center py-24">
-
-        <LoadingSpinner size="lg" />
-
-      </div>
-
-    );
-
+    return <CourseDetailSkeleton />;
   }
 
 
@@ -1950,9 +1942,7 @@ const CourseDetail = () => {
 
             {reviewsLoading ? (
 
-              <div className="flex justify-center py-10">
-                <LoadingSpinner />
-              </div>
+              <ReviewsSkeleton />
 
             ) : reviews.length === 0 ? (
 

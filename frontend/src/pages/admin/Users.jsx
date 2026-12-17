@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/axios';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import { TableSkeleton } from '../../components/Skeletons';
 
 const AdminUsers = () => {
   const [users, setUsers] = useState([]);
@@ -65,7 +65,7 @@ const AdminUsers = () => {
     } catch (err) {
       setError(
         err.response?.data?.message ||
-          'Failed to update user role. Please try again.'
+        'Failed to update user role. Please try again.'
       );
     } finally {
       setUpdatingRole(false);
@@ -81,13 +81,6 @@ const AdminUsers = () => {
     setError('');
   };
 
-  if (loading) {
-    return (
-      <div className="flex justify-center py-16">
-        <LoadingSpinner size="lg" />
-      </div>
-    );
-  }
 
   return (
     <div>
@@ -126,8 +119,19 @@ const AdminUsers = () => {
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-gray-200">
-            {users.map((user) => (
+          <tbody
+            aria-busy={loading}
+            className="divide-y divide-gray-200"
+          >
+            {loading ? (
+
+              <TableSkeleton
+                rows={8}
+                columns={5}
+                statusColumn={2}
+              />
+
+            ) : users.map((user) => (
               <tr key={user._id} className="hover:bg-gray-50">
                 <td className="px-4 py-3 font-medium">
                   {user.name}
@@ -139,11 +143,10 @@ const AdminUsers = () => {
 
                 <td className="px-4 py-3">
                   <span
-                    className={`rounded-full px-2 py-0.5 text-xs ${
-                      user.isVerified
+                    className={`rounded-full px-2 py-0.5 text-xs ${user.isVerified
                         ? 'bg-green-100 text-green-800'
                         : 'bg-yellow-100 text-yellow-800'
-                    }`}
+                      }`}
                   >
                     {user.isVerified ? 'Yes' : 'No'}
                   </span>
@@ -172,7 +175,7 @@ const AdminUsers = () => {
               </tr>
             ))}
 
-            {users.length === 0 && (
+            {!loading && !error && users.length === 0 && (
               <tr>
                 <td
                   colSpan={5}

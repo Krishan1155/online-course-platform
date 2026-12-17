@@ -5,7 +5,8 @@ import { FiHeart, FiBookOpen } from 'react-icons/fi';
 
 import api from '../../api/axios';
 
-import LoadingSpinner from '../../components/LoadingSpinner';
+import { MyCoursesSkeleton } from '../../components/Skeletons';
+
 import CourseCard from '../../components/CourseCard';
 
 import { useShopping } from '../../context/ShoppingContext';
@@ -166,8 +167,8 @@ const MyCourses = () => {
               aria-pressed={activeTab === 'courses'}
               onClick={() => handleTabChange('courses')}
               className={`border-b-4 pb-4 text-sm font-semibold transition-colors sm:text-base ${activeTab === 'courses'
-                  ? 'border-white text-white'
-                  : 'border-transparent text-indigo-200 hover:text-white'
+                ? 'border-white text-white'
+                : 'border-transparent text-indigo-200 hover:text-white'
                 }`}
             >
               {t('learning.allCourses')}
@@ -179,8 +180,8 @@ const MyCourses = () => {
               aria-pressed={activeTab === 'wishlist'}
               onClick={() => handleTabChange('wishlist')}
               className={`border-b-4 pb-4 text-sm font-semibold transition-colors sm:text-base ${activeTab === 'wishlist'
-                  ? 'border-white text-white'
-                  : 'border-transparent text-gray-400 hover:text-white'
+                ? 'border-white text-white'
+                : 'border-transparent text-gray-400 hover:text-white'
                 }`}
             >
               {t('shopping.wishlist')}
@@ -208,9 +209,7 @@ const MyCourses = () => {
 
             {loading ? (
 
-              <div className="flex justify-center py-24">
-                <LoadingSpinner size="lg" />
-              </div>
+              <MyCoursesSkeleton />
 
             ) : enrollmentError ? (
 
@@ -353,8 +352,8 @@ const MyCourses = () => {
 
                             <div
                               className={`h-full rounded-full transition-all ${progress === 100
-                                  ? 'bg-green-600'
-                                  : 'bg-primary-600'
+                                ? 'bg-green-600'
+                                : 'bg-primary-600'
                                 }`}
                               style={{
                                 width: `${progress}%`,
@@ -417,10 +416,8 @@ const MyCourses = () => {
           <>
 
             {wishlistLoading ? (
-
-              <div className="flex justify-center py-24">
-                <LoadingSpinner size="lg" />
-              </div>
+              
+              <MyCoursesSkeleton wishlist />
 
             ) : !initialized ? (
 

@@ -155,6 +155,13 @@ paymentSchema.index({
   createdAt: -1,
 });
 
+// Admin payment date filtering
+paymentSchema.index({
+  status: 1,
+  paidAt: -1,
+  _id: -1,
+});
+
 const Payment = mongoose.model('Payment', paymentSchema);
 
 export default Payment;

@@ -15,7 +15,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useShopping } from '../../context/ShoppingContext';
 
-import LoadingSpinner from '../../components/LoadingSpinner';
+import { CartSkeleton } from '../../components/Skeletons';
 
 import {
     getImageUrl,
@@ -307,9 +307,7 @@ const ShoppingCart = () => {
 
             {loading ? (
 
-                <div className="flex justify-center py-24">
-                    <LoadingSpinner size="lg" />
-                </div>
+                <CartSkeleton />
 
             ) : !initialized ? (
 
@@ -669,7 +667,7 @@ const ShoppingCart = () => {
                                     to="/courses"
                                     className="mt-5 block border-t border-gray-200 pt-4 text-center text-sm font-semibold text-indigo-600 hover:underline"
                                 >
-                                    {t('shopping.keepShopping')}
+                                    {t('shopping.exploreMoreCourses')}
                                 </Link>
 
                             </aside>

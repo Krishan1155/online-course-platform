@@ -2,13 +2,13 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-
 import api from '../api/axios';
 import CourseCard from '../components/CourseCard';
-import LoadingSpinner from '../components/LoadingSpinner';
 import TargetCursor from '../components/TargetCursor';
 import heroVisual from './hero-visual.png';
 import SpecularButton from '../components/SpecularButton';
+
+import { GridSkeleton } from '../components/Skeletons';
 
 /* ---------- small inline icons ---------- */
 const Icon = ({ children, className = 'h-5 w-5' }) => (
@@ -223,12 +223,24 @@ const Home = () => {
           </Link>
         </div>
 
+        {/* Featured Courses Grid */}
+
         {loading ? (
-          <div className="flex justify-center py-12">
-            <LoadingSpinner size="lg" />
+
+          <GridSkeleton count={8} />
+
+        ) : courses.length === 0 ? (
+
+          <div className="py-16 text-center text-gray-500">
+            {t('home.noCourses', {
+              defaultValue: 'No courses available at the moment.',
+            })}
           </div>
+
         ) : (
+
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+
             {courses.map((course) => (
               <div
                 key={course._id}
@@ -238,8 +250,11 @@ const Home = () => {
                 <CourseCard course={course} />
               </div>
             ))}
+
           </div>
+
         )}
+
       </section>
     </div>
   );

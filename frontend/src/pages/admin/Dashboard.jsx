@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 
 import api from '../../api/axios';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import { DashboardSkeleton } from '../../components/Skeletons';
 import { formatPrice } from '../../utils/helpers';
 
 
@@ -59,7 +59,7 @@ const AdminDashboard = () => {
 
           setError(
             dashboardResult.reason?.response?.data?.message ||
-              'Unable to load dashboard data. Please try again.'
+            'Unable to load dashboard data. Please try again.'
           );
         }
 
@@ -70,28 +70,28 @@ const AdminDashboard = () => {
 
           const formattedRevenue = Array.isArray(revenueData)
             ? revenueData
-                .filter(
-                  (item) =>
-                    item._id?.year != null &&
-                    item._id?.month != null
-                )
-                .map((item) => ({
-                  month: new Date(
-                    item._id.year,
-                    item._id.month - 1
-                  ).toLocaleString('en-IN', {
-                    month: 'short',
-                    year: '2-digit',
-                  }),
-                  revenue: Number(item.revenue) || 0,
-                  year: Number(item._id.year),
-                  monthNumber: Number(item._id.month),
-                }))
-                .sort(
-                  (a, b) =>
-                    a.year - b.year ||
-                    a.monthNumber - b.monthNumber
-                )
+              .filter(
+                (item) =>
+                  item._id?.year != null &&
+                  item._id?.month != null
+              )
+              .map((item) => ({
+                month: new Date(
+                  item._id.year,
+                  item._id.month - 1
+                ).toLocaleString('en-IN', {
+                  month: 'short',
+                  year: '2-digit',
+                }),
+                revenue: Number(item.revenue) || 0,
+                year: Number(item._id.year),
+                monthNumber: Number(item._id.month),
+              }))
+              .sort(
+                (a, b) =>
+                  a.year - b.year ||
+                  a.monthNumber - b.monthNumber
+              )
             : [];
 
           setMonthlyRevenue(formattedRevenue);
@@ -124,11 +124,7 @@ const AdminDashboard = () => {
   }, []);
 
   if (loading) {
-    return (
-      <div className="flex justify-center py-20">
-        <LoadingSpinner size="lg" />
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   if (error) {
@@ -259,16 +255,16 @@ const AdminDashboard = () => {
                   />
 
                   <Line
-  type="monotone"
-  dataKey="revenue"
-  name="Revenue"
-  stroke="#7C3AED"
-  strokeWidth={2.5}
-  dot={{ r: 5, fill: '#7C3AED', strokeWidth: 0 }}
-  activeDot={{ r: 7 }}
-  connectNulls
-  isAnimationActive={false}
-/>
+                    type="monotone"
+                    dataKey="revenue"
+                    name="Revenue"
+                    stroke="#7C3AED"
+                    strokeWidth={2.5}
+                    dot={{ r: 5, fill: '#7C3AED', strokeWidth: 0 }}
+                    activeDot={{ r: 7 }}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -327,7 +323,7 @@ const AdminDashboard = () => {
             </Link>
           </div>
         </div>
-            </section>
+      </section>
     </div>
   );
 };

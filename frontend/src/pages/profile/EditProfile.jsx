@@ -28,7 +28,7 @@ useEffect(() => {
   if (!success) return;
 
   const timer = setTimeout(() => {
-    setSuccess('');
+    setSuccess(false);
   }, 3000);
 
   return () => clearTimeout(timer);

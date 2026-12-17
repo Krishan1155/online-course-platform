@@ -10,13 +10,13 @@ import { classifyError } from '../utils/classifyError.js';
 const POLL_INTERVAL = 5000;   // 5 seconds
 const LOCK_DURATION = 120000; // 2 minutes
 
-// NEW: Maximum 3 automatic failures
+// Maximum 3 automatic failures
 const MAX_RETRIES = 3;
 
 let isRunning = false;
 
 
-// Claim one available cleanup job
+// Claim one available cleanup job with ownership
 
 const claimJob = async () => {
 
@@ -24,23 +24,23 @@ const claimJob = async () => {
 
     return CleanupJob.findOneAndUpdate(
         {
-            $or: [
+            $or: 
+            [
                 {
                     status: 'PENDING',
                     nextRetryAt: { $lte: now },
                 },
                 {
-                    status: 'PROCESSING',
+                    status: 'PROCESSING',         // prevent server crash.
                     lockedUntil: { $lte: now },
                 },
             ],
         },
         {
-            $set: {
+            $set: 
+            {
                 status: 'PROCESSING',
-                lockedUntil: new Date(
-                    Date.now() + LOCK_DURATION
-                ),
+                lockedUntil: new Date(Date.now() + LOCK_DURATION),
                 lockToken: randomUUID(),
             },
         },
@@ -68,58 +68,47 @@ const processCleanupJob = async (job) => {
     const heartbeat = setInterval(async () => {
 
         try {
-
-            const result = await CleanupJob.updateOne(
-                jobFilter,
+            const result = await CleanupJob.updateOne(jobFilter,
                 {
-                    $set: {
-                        lockedUntil: new Date(
-                            Date.now() + LOCK_DURATION
-                        ),
+                    $set: 
+                    {
+                        lockedUntil: new Date(Date.now() + LOCK_DURATION),
                     },
                 }
             );
 
-            // NEW: Detect lost lock ownership
-            if (result.matchedCount === 0) {
-                console.warn(
-                    `Cleanup job ${job._id}: Lock ownership lost`
-                );
+            // Detect lost lock ownership
+            if (result.matchedCount === 0) 
+            {
+                console.warn(`Cleanup job ${job._id}: Lock ownership lost`);
             }
 
-        } catch (error) {
-
-            console.error(
-                'Lock renewal failed:',
-                error.message
-            );
-
+        } 
+        catch (error) 
+        {
+            console.error('Lock renewal failed:',error.message);
         }
-
-    }, LOCK_DURATION / 3);
+    }, LOCK_DURATION / 3);    //every 40 sec -> renew the lock  
 
 
     try {
-
         // STEP 1: Delete S3 files
-
         try {
 
             const expectedPrefix = `courses/${job.courseId}/`;
 
-            if (job.s3Prefix !== expectedPrefix) {
+            if (job.s3Prefix !== expectedPrefix) 
+            {
 
-                const error = new Error(
-                    'Course S3 prefix mismatch'
-                );
+                const error = new Error('Course S3 prefix mismatch');
 
-                // NEW: Recognize as permanent error
+                // Recognize as permanent error
                 error.name = 'CoursePrefixMismatch';
 
                 throw error;
             }
 
-// ---------------- TESTING ONLY - Remove after testing ----------------------------------
+// ---------------- TESTING ONLY -----------------------------------
             // await deleteS3Prefix(job.s3Prefix);
             // const error = new Error('Simulated S3 timeout');
             // error.name = 'TimeoutError';
@@ -127,31 +116,25 @@ const processCleanupJob = async (job) => {
 
             await deleteS3Prefix(job.s3Prefix);
 
-        } catch (error) {
+        } 
+        catch (error) 
+        {
 
-            // NEW: Classify the error
+            //Classify the error
 
-            const { errorType, errorCode } =
-                classifyError(error);
-
-
+            const { errorType, errorCode } = classifyError(error);
+            
             const retryCount = job.retryCount + 1;
 
-
-            // NEW: Permanent error OR maximum failures
-
-            const hasFailed =
-                errorType === 'PERMANENT' ||
-                retryCount >= MAX_RETRIES;
+            //Permanent error OR maximum failures
+            const hasFailed = errorType === 'PERMANENT' || retryCount >= MAX_RETRIES;
 
 
-            // Exponential backoff with jitter
-
-            const retryDelay =
-                Math.min(
-                    5000 * 2 ** (retryCount - 1),
-                    300000
-                ) + Math.floor(Math.random() * 1000);
+            // ---Exponential backoff with jitter---
+            //1,000 jobs fail at the same time.
+            //Without jitter, they may all become eligible for retry exactly 5 seconds later.
+            //With jitter, retry eligibility times are slightly different.
+            const retryDelay = Math.min(5000 * 2 ** (retryCount - 1),300000) + Math.floor(Math.random() * 1000);
 
 
             const result = await CleanupJob.updateOne(
@@ -162,12 +145,10 @@ const processCleanupJob = async (job) => {
 
                         retryCount,
 
-                        // NEW: No scheduled retry for FAILED jobs
-                        nextRetryAt: hasFailed
-                            ? null
-                            : new Date(Date.now() + retryDelay),
+                        // No scheduled retry for FAILED jobs
+                        nextRetryAt: hasFailed ? null : new Date(Date.now() + retryDelay),
 
-                        // NEW: Store classification details
+                        // Store classification details
                         errorType,
                         errorCode,
 
@@ -180,22 +161,19 @@ const processCleanupJob = async (job) => {
             );
 
 
-            if (result.matchedCount === 0) {
-
-                console.warn(
-                    `Cleanup job ${job._id}: Lock ownership lost`
-                );
-
+            //If another worker has claimed the job, our filter will not match.
+            //We stop processing instead of incorrectly reporting that we successfully scheduled a retry.
+            if (result.matchedCount === 0) 
+            {
+                console.warn(`Cleanup job ${job._id}: Lock ownership lost`);
                 return;
             }
 
 
-            // NEW: Separate failed and retry logs
-
-            if (hasFailed) {
-
-                console.error(
-                    `Cleanup job ${job._id} moved to FAILED state`,
+            // Separate failed and retry logs
+            if (hasFailed) 
+            {
+                console.error(`Cleanup job ${job._id} moved to FAILED state`,
                     {
                         courseId: job.courseId,
                         courseTitle: job.courseTitle,
@@ -205,11 +183,10 @@ const processCleanupJob = async (job) => {
                         message: error.message,
                     }
                 );
-
-            } else {
-
-                console.warn(
-                    `Cleanup job ${job._id} scheduled for retry`,
+            } 
+            else 
+            {
+                console.warn(`Cleanup job ${job._id} scheduled for retry`,
                     {
                         errorType,
                         errorCode,
@@ -217,19 +194,16 @@ const processCleanupJob = async (job) => {
                         retryDelay,
                     }
                 );
-
             }
-
             return;
         }
 
 
         // STEP 2: Mark job as COMPLETED
 
+        //This try section executes when the S3 deletion function finishes successfully.
         try {
-
-            const result = await CleanupJob.updateOne(
-                jobFilter,
+            const result = await CleanupJob.updateOne(jobFilter,
                 {
                     $set: {
                         status: 'COMPLETED',
@@ -241,7 +215,7 @@ const processCleanupJob = async (job) => {
 
                         lastError: null,
 
-                        // NEW: Clear previous error details
+                        // Clear previous error details
                         errorType: null,
                         errorCode: null,
                     },
@@ -249,46 +223,39 @@ const processCleanupJob = async (job) => {
             );
 
 
-            if (result.matchedCount === 1) {
-
-                console.log(
-                    `Cleanup job ${job._id} completed`
-                );
-
-            } else {
-
-                console.warn(
-                    `Cleanup job ${job._id}: Lock ownership lost`
-                );
-
+            if (result.matchedCount === 1) 
+            {
+                console.log(`Cleanup job ${job._id} completed`);
+            } 
+            else 
+            {
+                console.warn(`Cleanup job ${job._id}: Lock ownership lost`);
             }
 
-        } catch (error) {
-
-            // Mentor's edge case:
+        } 
+        catch (error) 
+        {
+            // ----edge case--------
             // S3 deletion succeeded,
             // but MongoDB status update failed.
 
-            console.error(
-                'S3 cleanup succeeded but status update failed:',
-                error.message
-            );
+            console.error('S3 cleanup succeeded but status update failed:',error.message);
 
             // Do not increase retryCount.
             // If still PROCESSING, the job will be recovered
             // after its lock expires.
-
         }
 
-    } finally {
-
-        clearInterval(heartbeat);
-
+    } 
+    finally 
+    {
+         clearInterval(heartbeat);
     }
 };
 
 
-// Start background worker
+
+// Start background worker 
 
 export const startS3CleanupWorker = () => {
 
@@ -298,27 +265,23 @@ export const startS3CleanupWorker = () => {
 
         isRunning = true;
 
-        try {
-
+        try 
+        {
             const job = await claimJob();
 
-            if (job) {
+            if (job) 
+            {
                 await processCleanupJob(job);
             }
-
-        } catch (error) {
-
-            console.error(
-                'S3 cleanup worker error:',
-                error.message
-            );
-
-        } finally {
-
+        } 
+        catch (error) 
+        {
+            console.error('S3 cleanup worker error:',error.message);
+        } 
+        finally 
+        {
             isRunning = false;
-
         }
-
     }, POLL_INTERVAL);
 
     console.log('S3 cleanup worker started');

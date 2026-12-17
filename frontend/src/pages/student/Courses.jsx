@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/axios';
 import CourseCard from '../../components/CourseCard';
-import LoadingSpinner from '../../components/LoadingSpinner';
+
+import { GridSkeleton } from '../../components/Skeletons';
 
 const Courses = () => {
   const [courses, setCourses] = useState([]);
@@ -90,19 +91,31 @@ const Courses = () => {
         </select>
       </div>
 
+      {/* Course Grid */}
+
       {loading ? (
-        <div className="flex justify-center py-16">
-          <LoadingSpinner size="lg" />
-        </div>
+
+        <GridSkeleton count={8} />
+
       ) : courses.length === 0 ? (
-        <div className="py-16 text-center text-gray-500">No courses found matching your criteria.</div>
+
+        <div className="py-16 text-center text-gray-500">
+          No courses found matching your criteria.
+        </div>
+
       ) : (
+
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {courses.map((course) => (
-            <CourseCard key={course._id} course={course} />
+            <CourseCard
+              key={course._id}
+              course={course}
+            />
           ))}
         </div>
+
       )}
+
     </div>
   );
 };

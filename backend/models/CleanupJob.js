@@ -36,7 +36,7 @@ const cleanupJobSchema = new mongoose.Schema(
       default: 0,
     },
 
-    // NEW: Track manual retries
+    // Track manual retries
     manualRetryCount: {
       type: Number,
       default: 0,
@@ -62,13 +62,13 @@ const cleanupJobSchema = new mongoose.Schema(
       default: null,
     },
 
-    // NEW: Store error code
+    // Store error code
     errorCode: {
       type: String,
       default: null,
     },
 
-    // NEW: Store error classification
+    // Store error classification
     errorType: {
       type: String,
       enum: [

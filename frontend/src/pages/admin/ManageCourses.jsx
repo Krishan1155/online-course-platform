@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/axios';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import { TableSkeleton } from '../../components/Skeletons';
 import ConfirmModal from '../../components/ConfirmModal';
 import { formatPrice, getImageUrl } from '../../utils/helpers';
 
@@ -61,13 +61,6 @@ const AdminCourses = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex justify-center py-16">
-        <LoadingSpinner size="lg" />
-      </div>
-    );
-  }
 
   return (
     <div className="min-w-0">
@@ -151,8 +144,21 @@ const AdminCourses = () => {
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-gray-100">
-              {courses.map((course) => (
+            <tbody
+              aria-busy={loading}
+              className="divide-y divide-gray-100"
+            >
+              {loading ? (
+
+                <TableSkeleton
+                  rows={6}
+                  columns={5}
+                  showThumbnail
+                  showActions
+                  statusColumn={3}
+                />
+
+              ) : courses.map((course) => (
                 <tr
                   key={course._id}
                   className="transition-colors duration-200 hover:bg-indigo-50/40"
@@ -190,18 +196,16 @@ const AdminCourses = () => {
                   {/* Status */}
                   <td className="px-4 py-4 text-center">
                     <span
-                      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${
-                        course.isPublished
+                      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${course.isPublished
                           ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
                           : 'bg-amber-50 text-amber-700 ring-amber-200'
-                      }`}
+                        }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          course.isPublished
+                        className={`h-1.5 w-1.5 rounded-full ${course.isPublished
                             ? 'bg-emerald-500'
                             : 'bg-amber-500'
-                        }`}
+                          }`}
                       />
 
                       {course.isPublished ? 'Published' : 'Draft'}
@@ -250,7 +254,7 @@ const AdminCourses = () => {
         </div>
 
         {/* Empty state */}
-        {courses.length === 0 && (
+        {!loading && !error && courses.length === 0 && (
           <div className="px-6 py-14 text-center">
             <h3 className="font-semibold text-gray-900">
               No courses yet

@@ -4,15 +4,14 @@ import mongoose from 'mongoose';
 import CleanupJob from '../models/CleanupJob.js';
 
 
-// 1. Get all failed cleanup jobs
+// Get all failed cleanup jobs
 
-export const getFailedCleanupJobs = asyncHandler(
-  async (req, res) => {
+export const getFailedCleanupJobs = asyncHandler(async (req, res) => {
 
     const failedJobs = await CleanupJob.find({
       status: 'FAILED',
     })
-      .sort({ updatedAt: -1 })
+      .sort({ updatedAt: -1 })  
       .select('-lockToken -lockedUntil')
       .lean();
 
@@ -21,7 +20,6 @@ export const getFailedCleanupJobs = asyncHandler(
       count: failedJobs.length,
       data: failedJobs,
     });
-
   }
 );
 
@@ -45,45 +43,40 @@ export const getFailedCleanupJobCount = asyncHandler(
 );
 
 
-// 2. Manually retry a failed cleanup job
 
-
-//The ID in this endpoint is the CleanupJob ID, not the Course ID.
+// Manually retry a failed cleanup job
+// The ID in this endpoint is the CleanupJob ID, not the Course ID.
 export const retryCleanupJob = asyncHandler(
   async (req, res) => {
 
     const jobId = req.params.id;
 
     // Validate cleanup job ID
-    if (!mongoose.isValidObjectId(jobId)) {
-
+    if(!mongoose.isValidObjectId(jobId)) 
+    {
       res.status(400);
       throw new Error('Invalid cleanup job ID');
-
     }
 
 
     // Admin must confirm that the issue was investigated
 
-    if (req.body?.issueResolved !== true) {
-
+    if (req.body?.issueResolved !== true) 
+    {
       res.status(400);
-      throw new Error(
-        'Confirm that the underlying issue has been investigated and resolved'
-      );
-
+      throw new Error('Confirm that the underlying issue has been investigated and resolved');
     }
 
 
-    // Atomically move FAILED job back to PENDING
-
+    // move FAILED job back to PENDING
     const job = await CleanupJob.findOneAndUpdate(
       {
         _id: jobId,
         status: 'FAILED',
       },
       {
-        $set: {
+        $set: 
+        {
           status: 'PENDING',
           retryCount: 0,
           nextRetryAt: new Date(),
@@ -92,7 +85,8 @@ export const retryCleanupJob = asyncHandler(
           completedAt: null,
         },
 
-        $inc: {
+        $inc: 
+        {
           manualRetryCount: 1,
         },
       },
@@ -103,34 +97,28 @@ export const retryCleanupJob = asyncHandler(
     );
 
 
-    if (!job) {
-
+    if (!job) 
+    {
       const existingJob = await CleanupJob.findById(jobId);
 
-      if (!existingJob) {
-
+      if (!existingJob) 
+      {
         res.status(404);
         throw new Error('Cleanup job not found');
-
       }
 
       res.status(409);
-      throw new Error(
-        'Only FAILED cleanup jobs can be retried'
-      );
-
+      throw new Error('Only FAILED cleanup jobs can be retried');
     }
 
 
-    console.log(
-      `Manual cleanup retry scheduled for job ${job._id}`,
-      {
+    console.log(`Manual cleanup retry scheduled for job ${job._id}`,
+    {
         adminId: req.user?._id,
         courseId: job.courseId,
         manualRetryCount: job.manualRetryCount,
-      }
+    }
     );
-
 
     res.status(202).json({
       success: true,
@@ -144,6 +132,5 @@ export const retryCleanupJob = asyncHandler(
         manualRetryCount: job.manualRetryCount,
       },
     });
-
   }
-);
+); 

@@ -1,33 +1,41 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/axios';
-import LoadingSpinner from '../../components/LoadingSpinner';
+import { TableSkeleton } from '../../components/Skeletons';
 import { formatPrice } from '../../utils/helpers';
 
 const AdminEnrollments = () => {
   const [enrollments, setEnrollments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     api
       .get('/enrollments/admin/all')
       .then(({ data }) => setEnrollments(data.data))
-      .catch(console.error)
+      .catch((err) => {
+        setError(
+          err.response?.data?.message ||
+          'Failed to load enrollments.'
+        );
+      })
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex justify-center py-16">
-        <LoadingSpinner size="lg" />
-      </div>
-    );
-  }
 
   return (
     <div>
       <h2 className="mb-6 text-2xl font-bold text-gray-900">Enrollments</h2>
 
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          {error}
+        </div>
+      )}
+
+      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
@@ -38,8 +46,19 @@ const AdminEnrollments = () => {
               <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">Enrolled</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200">
-            {enrollments.map((enrollment) => (
+          <tbody
+            aria-busy={loading}
+            className="divide-y divide-gray-200"
+          >
+            {loading ? (
+
+              <TableSkeleton
+                rows={8}
+                columns={5}
+                statusColumn={3}
+              />
+
+            ) : enrollments.map((enrollment) => (
               <tr key={enrollment._id} className="hover:bg-gray-50">
                 <td className="px-4 py-3">
                   <div className="font-medium">{enrollment.user?.name}</div>
@@ -60,7 +79,7 @@ const AdminEnrollments = () => {
           </tbody>
         </table>
 
-        {enrollments.length === 0 && (
+        {!loading && !error && enrollments.length === 0 && (
           <div className="py-12 text-center text-gray-500">No enrollments yet.</div>
         )}
       </div>

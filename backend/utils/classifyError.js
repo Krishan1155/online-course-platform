@@ -26,10 +26,7 @@ const TEMPORARY_ERRORS = new Set([
   'NetworkingError',
 ]);
 
-const TEMPORARY_HTTP_CODES = new Set([
-  408, 429, 500, 502, 503, 504,
-]);
-
+const TEMPORARY_HTTP_CODES = new Set([408, 429, 500, 502, 503, 504,]);
 
 // Classify an individual error
 const classifySingleError = (error) => {
@@ -38,7 +35,7 @@ const classifySingleError = (error) => {
     error?.code,
     error?.Code,
     error?.name,
-    error?.cause?.code,
+    error?.cause?.code, 
   ].filter(Boolean);
 
   const httpStatus = error?.$metadata?.httpStatusCode;
@@ -48,7 +45,8 @@ const classifySingleError = (error) => {
     (code) => PERMANENT_ERRORS.has(code)
   );
 
-  if (permanentCode) {
+  if (permanentCode) 
+  {
     return {
       errorType: 'PERMANENT',
       errorCode: permanentCode,
@@ -60,7 +58,8 @@ const classifySingleError = (error) => {
     (code) => TEMPORARY_ERRORS.has(code)
   );
 
-  if (temporaryCode) {
+  if (temporaryCode) 
+  {
     return {
       errorType: 'TEMPORARY',
       errorCode: temporaryCode,
@@ -83,15 +82,13 @@ const classifySingleError = (error) => {
 };
 
 
+
 // Main error classification function
 export const classifyError = (error) => {
 
   // Handle S3 batch deletion errors
-  if (
-    error?.name === 'S3BatchDeleteError' &&
-    Array.isArray(error.s3Errors) &&
-    error.s3Errors.length > 0
-  ) {
+  if (error?.name === 'S3BatchDeleteError' && Array.isArray(error.s3Errors) &&error.s3Errors.length > 0) 
+  {
 
     const results = error.s3Errors.map(
       (item) => classifySingleError(item)
@@ -102,7 +99,8 @@ export const classifyError = (error) => {
       (item) => item.errorType === 'PERMANENT'
     );
 
-    if (permanent) {
+    if (permanent) 
+    {
       return permanent;
     }
 
@@ -111,7 +109,8 @@ export const classifyError = (error) => {
       (item) => item.errorType === 'UNKNOWN'
     );
 
-    if (unknown) {
+    if (unknown) 
+    {
       return unknown;
     }
 
