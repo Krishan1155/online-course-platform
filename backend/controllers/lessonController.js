@@ -12,11 +12,11 @@ import Lesson from '../models/Lesson.js';
 import Module from '../models/Module.js';
 import Progress from '../models/Progress.js';
 import { updateCourseStats } from './courseController.js';
-import { uploadToS3, deleteFromS3,createSignedMediaUrl } from '../utils/s3.js';
+import { uploadToS3, deleteFromS3, createSignedMediaUrl } from '../utils/s3.js';
 import Enrollment from '../models/Enrollment.js';
 
 //Convert execFile into a Promise-based function so we can use async/await.
-const execFileAsync = promisify(execFile); 
+const execFileAsync = promisify(execFile);
 
 const BUCKET_PREFIX = 'courses';
 
@@ -26,17 +26,14 @@ const getUploadedFile = (req, fieldName) =>
 const cleanupTempFiles = async (files = []) => {
   await Promise.all(
     files.filter(Boolean).map(async (file) => {
-      try 
-      {
+      try {
         await unlink(file.path);
-      }catch (error) 
-      {
-        if (error.code !== 'ENOENT') 
-        {
+      } catch (error) {
+        if (error.code !== 'ENOENT') {
           console.error('Temporary file cleanup failed:', error.message);
         }
-      } 
-      
+      }
+
     })
   );
 };
@@ -44,8 +41,7 @@ const cleanupTempFiles = async (files = []) => {
 
 const getVideoDurationMinutes = async (filePath) => {
 
-  if (!ffprobeStatic?.path) 
-  {
+  if (!ffprobeStatic?.path) {
     throw new Error('FFprobe is unavailable. Check the ffprobe-static installation.');
   }
 
@@ -64,8 +60,7 @@ const getVideoDurationMinutes = async (filePath) => {
 
   const seconds = Number(stdout.trim());
 
-  if (!Number.isFinite(seconds) || seconds <= 0) 
-  {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
     throw new Error('Could not extract the uploaded video duration.');
   }
 
@@ -101,12 +96,12 @@ const refreshCourseProgress = async (courseId) => {
 
   await Promise.all(
     progressRecords.map(async (progress) => {
-      progress.completedLessons = progress.completedLessons.filter((lessonId) => 
+      progress.completedLessons = progress.completedLessons.filter((lessonId) =>
         lessonIds.has(lessonId.toString())
-        );
+      );
 
       progress.progressPercentage = lessons.length > 0 ?
-          Math.round((progress.completedLessons.length / lessons.length) * 100): 0;
+        Math.round((progress.completedLessons.length / lessons.length) * 100) : 0;
       await progress.save();
     })
   );
@@ -117,12 +112,10 @@ const refreshCourseProgress = async (courseId) => {
 const deleteOldS3Objects = async (keys = []) => {
   for (const key of new Set(keys.filter(Boolean))) //If the same S3 key accidentally appears multiple times, we only want to attempt deleting it once.
   {
-    try 
-    {
+    try {
       await deleteFromS3(key);
-    } 
-    catch (error) 
-    {
+    }
+    catch (error) {
       console.error(`Could not delete old S3 object "${key}":`, error.message);
     }
   }
@@ -148,32 +141,29 @@ export const createLesson = asyncHandler(async (req, res) => {
       documentType,
       documentText,
       documentUrl,
+      duration: manualDuration, // NEW
     } = req.body;
 
     const moduleDoc = await Module.findById(moduleId);
 
-    if (!moduleDoc) 
-    {
+    if (!moduleDoc) {
       res.status(404);
       throw new Error('Module not found');
     }
 
-    if (!title?.trim()) 
-    {
+    if (!title?.trim()) {
       res.status(400);
       throw new Error('Lesson title is required');
     }
 
-    if (videoFile && documentFile) 
-    {
+    if (videoFile && documentFile) {
       res.status(400);
       throw new Error('Upload either a video or a document, not both.');
     }
 
     const selectedContentType = contentType || 'video';   // video/document
 
-    if(!['video', 'document'].includes(selectedContentType)) 
-    {
+    if (!['video', 'document'].includes(selectedContentType)) {
       res.status(400);
       throw new Error('Invalid lesson content type.');
     }
@@ -184,19 +174,40 @@ export const createLesson = asyncHandler(async (req, res) => {
     let documentKey = '';
     let finalDocumentUrl = documentUrl?.trim() || '';
     let finalDocumentText = '';
+
     let duration = 0;
 
-    if (selectedContentType === 'video') 
-    {
-      if (!videoFile) 
-      {
+    // NEW: Validate manual document duration
+    if (selectedContentType === 'document') {
+      if (manualDuration !== undefined) {
+        const parsedDuration = Number(manualDuration);
+
+        if (
+          (typeof manualDuration !== 'string' &&
+            typeof manualDuration !== 'number') ||
+          String(manualDuration).trim() === '' ||
+          !Number.isFinite(parsedDuration) ||
+          parsedDuration < 0
+        ) {
+          res.status(400);
+          throw new Error(
+            'Duration must be a valid non-negative number.'
+          );
+        }
+
+        duration = parsedDuration;
+      }
+    }
+
+    if (selectedContentType === 'video') {
+      if (!videoFile) {
         res.status(400);
         throw new Error('Please upload a video file.');
       }
 
       duration = await getVideoDurationMinutes(videoFile.path);
 
-      videoKey = makeS3Key(moduleDoc.course,moduleId,videoFile,'videos');
+      videoKey = makeS3Key(moduleDoc.course, moduleId, videoFile, 'videos');
 
       await uploadToS3({
         filePath: videoFile.path,
@@ -205,25 +216,20 @@ export const createLesson = asyncHandler(async (req, res) => {
       });
 
       uploadedKeys.push(videoKey);
-    } 
-    else 
-    {
-      if (videoFile) 
-      {
+    }
+    else {
+      if (videoFile) {
         res.status(400);
         throw new Error('A document lesson cannot contain a video.');
       }
 
-      if (!['pdf', 'url', 'text'].includes(selectedDocumentType)) 
-      {
+      if (!['pdf', 'url', 'text'].includes(selectedDocumentType)) {
         res.status(400);
         throw new Error('Invalid document type.');
       }
 
-      if (selectedDocumentType === 'pdf') 
-      {
-        if (!documentFile) 
-        {
+      if (selectedDocumentType === 'pdf') {
+        if (!documentFile) {
           res.status(400);
           throw new Error('Please upload a PDF document.');
         }
@@ -245,16 +251,13 @@ export const createLesson = asyncHandler(async (req, res) => {
         finalDocumentUrl = '';
       }
 
-      if (selectedDocumentType === 'url' && !finalDocumentUrl) 
-      {
+      if (selectedDocumentType === 'url' && !finalDocumentUrl) {
         res.status(400);
         throw new Error('Documentation URL is required.');
       }
 
-      if (selectedDocumentType === 'text') 
-      {
-        if (!documentText?.trim()) 
-        {
+      if (selectedDocumentType === 'text') {
+        if (!documentText?.trim()) {
           res.status(400);
           throw new Error('Document text is required.');
         }
@@ -262,7 +265,7 @@ export const createLesson = asyncHandler(async (req, res) => {
       }
     }
 
-    const lessonCount = await Lesson.countDocuments({module: moduleId});
+    const lessonCount = await Lesson.countDocuments({ module: moduleId });
 
     const lesson = await Lesson.create({
       module: moduleId,
@@ -287,14 +290,13 @@ export const createLesson = asyncHandler(async (req, res) => {
       success: true,
       data: lesson,
     });
-  } 
-  catch(error) //MongoDB lesson creation fails
+  }
+  catch (error) //MongoDB lesson creation fails
   {
     await deleteOldS3Objects(uploadedKeys);
     throw error;
-  } 
-  finally 
-  {
+  }
+  finally {
     await cleanupTempFiles(tempFiles);
   }
 });
@@ -302,189 +304,258 @@ export const createLesson = asyncHandler(async (req, res) => {
 
 
 
-// Update Lesson 
+// ---> Update Lesson
 
 export const updateLesson = asyncHandler(async (req, res) => {
 
-  let lesson = await Lesson.findById(req.params.id);
-
-  if (!lesson) 
-  {
-    res.status(404);
-    throw new Error('Lesson not found');
-  }
-
   const videoFile = getUploadedFile(req, 'video');
   const documentFile = getUploadedFile(req, 'document');
+
   const tempFiles = [videoFile, documentFile];
 
-  let newlyUploadedKeys = [];
-  let oldKeysToDelete = [];
+  const newlyUploadedKeys = [];
+  const oldKeysToDelete = [];
 
   try {
-    const {
-  title,
-  description,
-  contentType,
-  documentType,
-  documentText,
-  documentUrl,
-  duration,
-  order,
-} = req.body;
 
-    if (videoFile && documentFile) 
-    {
+    // FIX 1: Move lesson lookup inside try block
+    // Ensures temporary files are cleaned up even if lookup fails.
+
+    let lesson = await Lesson.findById(req.params.id);
+
+    if (!lesson) {
+      res.status(404);
+      throw new Error('Lesson not found');
+    }
+
+    const {
+      title,
+      description,
+      contentType,
+      documentType,
+      documentText,
+      documentUrl,
+      duration,
+      order,
+    } = req.body;
+
+
+    // ---> Validate uploaded files
+
+    if (videoFile && documentFile) {
       res.status(400);
       throw new Error('Upload either a video or a PDF, not both.');
     }
 
-    const nextContentType = contentType ?? lesson.contentType;  // if null or undefined then use current 
 
-    const nextDocumentType = nextContentType === 'document'? 
-    documentType || (lesson.contentType === 'document'? lesson.documentType : 'pdf') : '';
+    // ---> Determine lesson content type
 
-    if (!['video', 'document'].includes(nextContentType)) 
-    {
+    const nextContentType = contentType ?? lesson.contentType;
+
+    const nextDocumentType =
+      nextContentType === 'document'
+        ? documentType ||
+          (lesson.contentType === 'document'
+            ? lesson.documentType
+            : 'pdf')
+        : '';
+
+
+    // ---> Validate content type
+
+    if (!['video', 'document'].includes(nextContentType)) {
       res.status(400);
       throw new Error('Invalid lesson content type.');
     }
 
-    if (nextContentType === 'document' && !['pdf', 'url', 'text'].includes(nextDocumentType)) 
-    {
+    if (
+      nextContentType === 'document' &&
+      !['pdf', 'url', 'text'].includes(nextDocumentType)
+    ) {
       res.status(400);
       throw new Error('Invalid document type.');
     }
 
-    
-    // Validate Duration
-    
+
+    // ---> Validate duration
+
     let parsedDuration;
 
-    if (duration !== undefined) 
-    {
+    if (duration !== undefined) {
+
       parsedDuration = Number(duration);
 
-      if(duration === '' || !Number.isFinite(parsedDuration) || parsedDuration < 0) 
-      {
+      if (
+        (typeof duration !== 'string' &&
+          typeof duration !== 'number') ||
+        String(duration).trim() === '' ||
+        !Number.isFinite(parsedDuration) ||
+        parsedDuration < 0
+      ) {
         res.status(400);
-        throw new Error('Duration must be a valid non-negative number.');
+        throw new Error(
+          'Duration must be a valid non-negative number.'
+        );
       }
     }
 
-    // Basic Fields
-    if (title !== undefined) 
-    {
-      if (!title.trim()) 
-      {
+
+    // ---> Update basic fields
+
+    if (title !== undefined) {
+
+      if (!title.trim()) {
         res.status(400);
         throw new Error('Lesson title is required.');
       }
+
       lesson.title = title.trim();
     }
 
-    if (description !== undefined) 
-    {
+    if (description !== undefined) {
       lesson.description = description;
     }
 
-    
 
-// ----> Video
+    // ==========================================
+    // VIDEO LESSON
+    // ==========================================
 
-if (nextContentType === 'video') 
-{
-  if (documentFile) 
-  {
-    res.status(400);
-    throw new Error('A video lesson cannot contain a document upload.');
-  }
+    if (nextContentType === 'video') {
 
-  // Clear document fields for a video lesson.
-  if (lesson.documentKey) 
-  {
-    oldKeysToDelete.push(lesson.documentKey);
-  }
-
-  lesson.documentType = '';
-  lesson.documentKey = '';
-  lesson.documentUrl = '';
-  lesson.documentText = '';
-
-  if (videoFile) 
-  {
-    const extractedDuration = await getVideoDurationMinutes(videoFile.path);
-
-    const newVideoKey = makeS3Key(
-      lesson.course,
-      lesson.module,
-      videoFile,
-      'videos'
-    );
-
-    await uploadToS3({
-      filePath: videoFile.path,
-      key: newVideoKey,
-      contentType: videoFile.mimetype,
-    });
-
-    newlyUploadedKeys.push(newVideoKey);
-
-    if (lesson.videoKey) 
-    {
-      oldKeysToDelete.push(lesson.videoKey);
-    }
-
-    lesson.videoKey = newVideoKey;
-    lesson.duration = extractedDuration;
-  } 
-  // Suppose the admin changes a PDF lesson into a video lesson but doesn't upload a video. 
-  // We cannot create a valid video lesson without a video file.
-  else if (lesson.contentType !== 'video' || !lesson.videoKey) 
-  {
-    res.status(400);
-    throw new Error('Please upload a video file.');
-  } 
-}
-
-
-// -----> Document
-
-    if (nextContentType === 'document') 
-    {
-      if (videoFile) 
-      {
+      if (documentFile) {
         res.status(400);
-        throw new Error('A document lesson cannot contain a video upload.');
+        throw new Error(
+          'A video lesson cannot contain a document upload.'
+        );
       }
 
-     // If the previous lesson was a video and the admin changes it to a document, 
-    // collect the old video S3 key so we can delete the video after saving.
-      if (lesson.contentType === 'video' && lesson.videoKey) 
-      {
+
+      // Collect old document key for deletion after saving.
+
+      if (lesson.documentKey) {
+        oldKeysToDelete.push(lesson.documentKey);
+      }
+
+
+      // Clear document-related fields.
+
+      lesson.documentType = '';
+      lesson.documentKey = '';
+      lesson.documentUrl = '';
+      lesson.documentText = '';
+
+
+      // Upload new video.
+
+      if (videoFile) {
+
+        // Automatically calculate video duration using FFprobe.
+
+        const extractedDuration =
+          await getVideoDurationMinutes(videoFile.path);
+
+        const newVideoKey = makeS3Key(
+          lesson.course,
+          lesson.module,
+          videoFile,
+          'videos'
+        );
+
+        await uploadToS3({
+          filePath: videoFile.path,
+          key: newVideoKey,
+          contentType: videoFile.mimetype,
+        });
+
+        newlyUploadedKeys.push(newVideoKey);
+
+
+        // Collect previous video key for deletion.
+
+        if (lesson.videoKey) {
+          oldKeysToDelete.push(lesson.videoKey);
+        }
+
+        lesson.videoKey = newVideoKey;
+        lesson.duration = extractedDuration;
+      }
+
+      // A document cannot be converted into a video
+      // without uploading a video file.
+
+      else if (
+        lesson.contentType !== 'video' ||
+        !lesson.videoKey
+      ) {
+        res.status(400);
+        throw new Error('Please upload a video file.');
+      }
+    }
+
+
+    // ==========================================
+    // DOCUMENT LESSON
+    // ==========================================
+
+    if (nextContentType === 'document') {
+
+      if (videoFile) {
+        res.status(400);
+        throw new Error(
+          'A document lesson cannot contain a video upload.'
+        );
+      }
+
+
+      // Collect the previous video key when switching
+      // from video to document.
+
+      if (
+        lesson.contentType === 'video' &&
+        lesson.videoKey
+      ) {
         oldKeysToDelete.push(lesson.videoKey);
       }
 
-      //Clear the old video reference from the lesson.
+
+      // Clear the previous video reference.
+
       lesson.videoKey = '';
 
-      // Set the new document type (PDF, URL, or text).
       lesson.documentType = nextDocumentType;
 
-      // Save estimated reading duration for documents.
-      if (parsedDuration !== undefined) 
-      {
+
+      // FIX 2: Handle document duration correctly.
+
+      if (parsedDuration !== undefined) {
+
+        // Admin provided a manual reading duration.
+
         lesson.duration = parsedDuration;
       }
+      else if (lesson.contentType === 'video') {
 
-      //---> PDF
-      if (nextDocumentType === 'pdf') 
-      {
-        
+        // Switching from video to document without
+        // providing a manual duration.
+
+        lesson.duration = 0;
+      }
+
+      // If updating an existing document without providing
+      // duration, preserve its existing duration.
+
+
+      // ==========================================
+      // PDF DOCUMENT
+      // ==========================================
+
+      if (nextDocumentType === 'pdf') {
+
         lesson.documentText = '';
 
-        if (documentFile) 
-        {
+        if (documentFile) {
+
           const newDocumentKey = makeS3Key(
             lesson.course,
             lesson.module,
@@ -500,52 +571,60 @@ if (nextContentType === 'video')
 
           newlyUploadedKeys.push(newDocumentKey);
 
-          if (lesson.documentKey) 
-          {
+
+          // Collect previous PDF key for deletion.
+
+          if (lesson.documentKey) {
             oldKeysToDelete.push(lesson.documentKey);
           }
 
           lesson.documentKey = newDocumentKey;
           lesson.documentUrl = '';
-        } 
-        else if (documentUrl !== undefined) 
-        {
-          if (!documentUrl.trim()) 
-          {
+        }
+
+        else if (documentUrl !== undefined) {
+
+          if (!documentUrl.trim()) {
             res.status(400);
             throw new Error('PDF URL cannot be empty.');
           }
 
-          if (lesson.documentKey) 
-          {
+          if (lesson.documentKey) {
             oldKeysToDelete.push(lesson.documentKey);
           }
 
           lesson.documentKey = '';
           lesson.documentText = '';
           lesson.documentUrl = documentUrl.trim();
-        } 
-        //This allows the admin to update only the title or description without uploading the PDF again.
-        else if (!lesson.documentKey && !lesson.documentUrl) 
-        {
+        }
+
+        // Allow updating the title or description
+        // without uploading the existing PDF again.
+
+        else if (
+          !lesson.documentKey &&
+          !lesson.documentUrl
+        ) {
           res.status(400);
           throw new Error('Please upload a PDF document.');
         }
       }
 
-      // ---> Web URL
-      if (nextDocumentType === 'url') 
-      {
+
+      // ==========================================
+      // WEB URL
+      // ==========================================
+
+      if (nextDocumentType === 'url') {
+
         const nextUrl = documentUrl ?? lesson.documentUrl;
 
-        if (!nextUrl?.trim()) 
-        {
+        if (!nextUrl?.trim()) {
           res.status(400);
           throw new Error('Documentation URL is required.');
         }
 
-        if (lesson.documentKey) 
-        {
+        if (lesson.documentKey) {
           oldKeysToDelete.push(lesson.documentKey);
         }
 
@@ -554,23 +633,23 @@ if (nextContentType === 'video')
         lesson.documentText = '';
       }
 
-      // ---> Text
-      if (nextDocumentType === 'text') 
-      {
 
-        if (documentText !== undefined) 
-       {
+      // ==========================================
+      // TEXT CONTENT
+      // ==========================================
+
+      if (nextDocumentType === 'text') {
+
+        if (documentText !== undefined) {
           lesson.documentText = documentText;
-       }
+        }
 
-        if (!lesson.documentText?.trim()) //This validation checks whether the final text is empty.
-        {
+        if (!lesson.documentText?.trim()) {
           res.status(400);
           throw new Error('Document text is required.');
         }
 
-        if (lesson.documentKey) //Remove the old PDF reference
-        {
+        if (lesson.documentKey) {
           oldKeysToDelete.push(lesson.documentKey);
         }
 
@@ -579,30 +658,50 @@ if (nextContentType === 'video')
       }
     }
 
-    // ---> SAVE AND UPDATE COURSE STATISTICS
-  
+
+    // ==========================================
+    // SAVE AND UPDATE COURSE STATISTICS
+    // ==========================================
+
     lesson.contentType = nextContentType;
 
     lesson = await lesson.save();
 
+
+    // SAFEGUARD: MongoDB has successfully saved the lesson.
+    // Do not delete newly uploaded files if a later step fails.
+
+    newlyUploadedKeys.length = 0;
+
+
+    // Update course duration and lesson count.
+
     await updateCourseStats(lesson.course);
 
+
+    // Delete previous S3 files after successful database save.
+
     await deleteOldS3Objects(oldKeysToDelete);
+
 
     res.json({
       success: true,
       data: lesson,
     });
-  } 
-  catch (error) 
-  {
-    // Remove newly uploaded S3 objects if the update fails.
+
+  }
+  catch (error) {
+
+    // Remove newly uploaded S3 files if the lesson
+    // update fails before a confirmed database save.
+
     await deleteOldS3Objects(newlyUploadedKeys);
 
     throw error;
-  } 
-  finally
-  {
+  }
+  finally {
+
+    // Always attempt to remove temporary files.
     await cleanupTempFiles(tempFiles);
   }
 });
@@ -614,8 +713,7 @@ if (nextContentType === 'video')
 export const deleteLesson = asyncHandler(async (req, res) => {
   const lesson = await Lesson.findById(req.params.id);
 
-  if (!lesson) 
-  {
+  if (!lesson) {
     res.status(404);
     throw new Error('Lesson not found');
   }
@@ -629,14 +727,14 @@ export const deleteLesson = asyncHandler(async (req, res) => {
   await lesson.deleteOne();
 
   await Lesson.updateMany(
-  {
-    module: moduleId,
-    order: { $gt: deletedOrder },
-  },
-  {
-    $inc: { order: -1 },
-  }
-);
+    {
+      module: moduleId,
+      order: { $gt: deletedOrder },
+    },
+    {
+      $inc: { order: -1 },
+    }
+  );
 
   await refreshCourseProgress(courseId);
   await updateCourseStats(courseId);
@@ -655,8 +753,7 @@ export const deleteLesson = asyncHandler(async (req, res) => {
 export const getLessonById = asyncHandler(async (req, res) => {
   const lesson = await Lesson.findById(req.params.id);
 
-  if (!lesson) 
-  {
+  if (!lesson) {
     res.status(404);
     throw new Error('Lesson not found');
   }
@@ -685,8 +782,7 @@ export const getLessonPlaybackUrl = asyncHandler(async (req, res) => {
   });
 
 
-  if (!lesson) 
-  {
+  if (!lesson) {
     res.status(404);
     throw new Error('Lesson not found');
   }
@@ -694,27 +790,25 @@ export const getLessonPlaybackUrl = asyncHandler(async (req, res) => {
 
   // Check student enrollment.
   const enrollment = await Enrollment.findOne({
-  user: req.user._id,
-  course: courseId,
-  status: { $in: ['active', 'completed'] },
-  //Your playback API must enforce the same enrollment rule as your course-content API. Otherwise, a cancelled student could still request a new S3 playback URL.
+    user: req.user._id,
+    course: courseId,
+    status: { $in: ['active', 'completed'] },
+    //Your playback API must enforce the same enrollment rule as your course-content API. Otherwise, a cancelled student could still request a new S3 playback URL.
 
-});
+  });
 
- 
 
-  if (!enrollment) 
-  {
+
+  if (!enrollment) {
     res.status(403);
     throw new Error('You are not enrolled in this course');
   }
 
-  
-  // Get the S3 key.
-  const mediaKey =lesson.contentType === 'video'? lesson.videoKey : lesson.documentKey;
 
-  if (!mediaKey) 
-  {
+  // Get the S3 key.
+  const mediaKey = lesson.contentType === 'video' ? lesson.videoKey : lesson.documentKey;
+
+  if (!mediaKey) {
     res.status(404);
     throw new Error('Media file not found');
   }
@@ -725,8 +819,8 @@ export const getLessonPlaybackUrl = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     data: {
-        playbackUrl,
-        expiresAt,
-        },
+      playbackUrl,
+      expiresAt,
+    },
   });
 });

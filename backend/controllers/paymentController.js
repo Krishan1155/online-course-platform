@@ -16,9 +16,7 @@ import {
   recordFulfillmentFailure,
 } from '../services/paymentService.js';
 
-import {
-  createCourseEnrollments,
-} from '../services/enrollmentService.js';
+import {createCourseEnrollments} from '../services/enrollmentService.js';
 
 // ==========================================
 // SINGLE COURSE — BUY NOW
@@ -39,12 +37,14 @@ export const createOrder = asyncHandler(async (req, res) => {
       data: order,
     });
 
-  } catch (error) {
-    if (error.statusCode) {
+  } 
+  catch (error) 
+  {
+    if (error.statusCode) 
+    {
       res.status(error.statusCode);
     }
-
-    throw error;
+  throw error;
   }
 });
 
@@ -61,12 +61,14 @@ export const createCartOrder = asyncHandler(async (req, res) => {
     .select('course')
     .lean();
 
-  if (cartItems.length === 0) {
+  if (cartItems.length === 0) 
+  {
     res.status(400);
     throw new Error('Your cart is empty');
   }
 
-  if (cartItems.length > 100) {
+  if (cartItems.length > 100) 
+  {
     res.status(400);
     throw new Error('Cart limit exceeded');
   }
@@ -94,7 +96,8 @@ export const createCartOrder = asyncHandler(async (req, res) => {
   );
 
   // Free-only checkout
-  if (allFree) {
+  if (allFree) 
+  {
     const session = await mongoose.startSession();
 
     let enrollments;
@@ -107,11 +110,10 @@ export const createCartOrder = asyncHandler(async (req, res) => {
           price: 0,
         }).session(session);
 
-        if (validCourses !== courseIds.length) {
+        if (validCourses !== courseIds.length) 
+        {
           res.status(409);
-          throw new Error(
-            'Course availability or price has changed'
-          );
+          throw new Error('Course availability or price has changed');
         }
 
         enrollments = await createCourseEnrollments({
@@ -121,7 +123,9 @@ export const createCartOrder = asyncHandler(async (req, res) => {
         });
       });
 
-    } finally {
+    } 
+    finally 
+    {
       await session.endSession();
     }
 
@@ -156,12 +160,14 @@ export const createCartOrder = asyncHandler(async (req, res) => {
       },
     });
 
-  } catch (error) {
-    if (error.statusCode) {
+  } 
+  catch (error) 
+  {
+    if (error.statusCode) 
+    {
       res.status(error.statusCode);
     }
-
-    throw error;
+  throw error;
   }
 });
 
@@ -189,7 +195,8 @@ export const verifyPayment = asyncHandler(async (req, res) => {
     !razorpay_payment_id ||
     typeof razorpay_signature !== 'string' ||
     !/^[a-fA-F0-9]{64}$/.test(razorpay_signature)
-  ) {
+  ) 
+  {
     res.status(400);
     throw new Error('Invalid payment details');
   }
@@ -200,12 +207,14 @@ export const verifyPayment = asyncHandler(async (req, res) => {
     user: userId,
   }).lean();
 
-  if (!payment) {
+  if (!payment) 
+  {
     res.status(404);
     throw new Error('Payment record not found');
   }
 
-  if (payment.razorpayOrderId !== razorpay_order_id) {
+  if (payment.razorpayOrderId !== razorpay_order_id) 
+  {
     res.status(400);
     throw new Error('Order ID mismatch');
   }
@@ -226,27 +235,24 @@ export const verifyPayment = asyncHandler(async (req, res) => {
     'hex'
   );
 
-  if (
-    !crypto.timingSafeEqual(
-      expectedSignature,
-      receivedSignature
-    )
-  ) {
+  if (!crypto.timingSafeEqual(expectedSignature,receivedSignature)) 
+  {
     res.status(400);
     throw new Error('Invalid payment signature');
   }
 
   // Check existing payment status
-  if (payment.status === 'paid') {
-    if (
-      payment.razorpayPaymentId !== razorpay_payment_id
-    ) {
+  if (payment.status === 'paid') 
+  {
+    if (payment.razorpayPaymentId !== razorpay_payment_id) 
+    {
       res.status(409);
       throw new Error('Payment ID mismatch');
     }
 
     // Old payment records need reconciliation
-    if (!payment.fulfillmentStatus) {
+    if (!payment.fulfillmentStatus) 
+    {
       return res.status(202).json({
         success: false,
         paymentReceived: true,
@@ -260,13 +266,16 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       });
     }
 
-  } else if (payment.status !== 'created') {
+  } 
+  else if (payment.status !== 'created') 
+  {
     res.status(409);
     throw new Error('Invalid payment status');
   }
 
   // Fetch Razorpay payment only when not already recorded
-  if (payment.status === 'created') {
+  if (payment.status === 'created') 
+  {
     try {
       const razorpay = getRazorpayInstance();
 
@@ -275,7 +284,8 @@ export const verifyPayment = asyncHandler(async (req, res) => {
           razorpay_payment_id
         );
 
-      if (gatewayPayment.id !== razorpay_payment_id) {
+      if (gatewayPayment.id !== razorpay_payment_id) 
+      {
         res.status(400);
         throw new Error('Payment ID mismatch');
       }
@@ -286,31 +296,32 @@ export const verifyPayment = asyncHandler(async (req, res) => {
         gatewayPayment,
       });
 
-    } catch (error) {
-      if (error.statusCode) {
+    } 
+    catch (error) 
+    {
+      if (error.statusCode) 
+      {
         res.status(error.statusCode);
       }
-
-      throw error;
+    throw error;
     }
   }
 
   // Complete enrollment
   let result;
 
-  try {
+  try 
+  {
     result = await fulfillPayment(paymentId);
-
-  } catch (error) {
-    console.error(
-      'Payment fulfillment failed:',
-      paymentId,
-      error.message
-    );
+  } 
+  catch (error) 
+  {
+    console.error('Payment fulfillment failed:',paymentId,error.message);
 
     let latestPayment;
 
-    try {
+    try 
+    {
       await recordFulfillmentFailure(
         paymentId,
         error
@@ -320,20 +331,16 @@ export const verifyPayment = asyncHandler(async (req, res) => {
         paymentId
       ).lean();
 
-    } catch (databaseError) {
-      console.error(
-        'Unable to record fulfillment failure:',
-        databaseError.message
-      );
+    } 
+    catch (databaseError) 
+    {
+      console.error('Unable to record fulfillment failure:',databaseError.message);
 
       // Payment was recorded before fulfillment started
       return res.status(202).json({
         success: false,
         paymentReceived: true,
-
-        message:
-          'Payment received. Enrollment could not be confirmed. Do not pay again.',
-
+        message: 'Payment received. Enrollment could not be confirmed. Do not pay again.',
         data: {
           paymentId,
           fulfillmentStatus: 'pending',
@@ -341,26 +348,24 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       });
     }
 
-    if (!latestPayment || latestPayment.status !== 'paid') {
+    if (!latestPayment || latestPayment.status !== 'paid') 
+    {
       res.status(409);
       throw new Error('Payment status has changed');
     }
 
     // Another request may have completed enrollment
-    if (
-      latestPayment.fulfillmentStatus === 'completed'
-    ) {
+    if (latestPayment.fulfillmentStatus === 'completed') 
+    {
       result = await fulfillPayment(paymentId);
-
-    } else {
-      const requiresReview =
-        latestPayment.fulfillmentStatus ===
-        'requires_review';
+    } 
+    else 
+    {
+      const requiresReview = latestPayment.fulfillmentStatus === 'requires_review';
 
       return res.status(202).json({
         success: false,
         paymentReceived: true,
-
         message: requiresReview
           ? 'Payment received. Administrative review required.'
           : 'Payment received. Enrollment is pending.',
@@ -368,8 +373,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
         data: {
           paymentId,
           status: latestPayment.status,
-          fulfillmentStatus:
-            latestPayment.fulfillmentStatus,
+          fulfillmentStatus: latestPayment.fulfillmentStatus,
         },
       });
     }
@@ -379,10 +383,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     paymentReceived: true,
-
-    message:
-      'Payment verified and enrollment successful',
-
+    message: 'Payment verified and enrollment successful',
     data: {
       payment: result.payment,
       enrollments: result.enrollments,
@@ -390,8 +391,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       // Backward compatibility with Buy Now
       enrollment: result.enrollments[0] || null,
 
-      enrolledCourseIds:
-        result.enrolledCourseIds,
+      enrolledCourseIds: result.enrolledCourseIds,
 
       fulfillmentStatus: 'completed',
     },
@@ -449,7 +449,8 @@ export const getAllPayments = asyncHandler(
         'failed',
         'requires_review',
       ].includes(status)
-    ) {
+    ) 
+    {
       res.status(400);
       throw new Error('Invalid payment filters');
     }
@@ -468,26 +469,21 @@ export const getAllPayments = asyncHandler(
     // YEAR, MONTH AND DATE FILTER
     // ==========================================
 
-    if (period) {
+    if (period) 
+    {
 
-      if (!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(period)) {
+      if (!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(period)) 
+      {
         res.status(400);
         throw new Error('Invalid date format');
       }
 
-      const [year, month = 1, day = 1] =
-        period.split('-').map(Number);
+      const [year, month = 1, day = 1] = period.split('-').map(Number);
 
-      const start = new Date(
-        Date.UTC(year, month - 1, day)
-      );
+      const start = new Date(Date.UTC(year, month - 1, day));
 
-      if (
-        year < 1000 ||
-        start.getUTCFullYear() !== year ||
-        start.getUTCMonth() !== month - 1 ||
-        start.getUTCDate() !== day
-      ) {
+      if (year < 1000 || start.getUTCFullYear() !== year || start.getUTCMonth() !== month - 1 ||start.getUTCDate() !== day) 
+      {
         res.status(400);
         throw new Error('Invalid date');
       }
@@ -496,19 +492,22 @@ export const getAllPayments = asyncHandler(
 
       // Year selected
 
-      if (period.length === 4) {
+      if (period.length === 4) 
+      {
         end.setUTCFullYear(year + 1);
       }
 
       // Month selected
 
-      else if (period.length === 7) {
+      else if (period.length === 7) 
+      {
         end.setUTCMonth(month);
       }
 
       // Particular date selected
 
-      else {
+      else 
+      {
         end.setUTCDate(day + 1);
       }
 
@@ -539,7 +538,8 @@ export const getAllPayments = asyncHandler(
     // ENROLLMENT STATUS FILTER
     // ==========================================
 
-    if (status) {
+    if (status) 
+    {
       filter.fulfillmentStatus = status;
     }
 
@@ -548,8 +548,8 @@ export const getAllPayments = asyncHandler(
     // PURCHASE TYPE FILTER
     // ==========================================
 
-    if (type) {
-
+    if (type)
+    {
       const cartConditions = [
         {
           paymentType: 'cart',
@@ -571,11 +571,10 @@ export const getAllPayments = asyncHandler(
     // SEARCH STUDENT NAME OR EMAIL
     // ==========================================
 
-    if (search.trim()) {
+    if (search.trim()) 
+    {
 
-      const safeSearch = search
-        .trim()
-        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const safeSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
       const userIds = await User.distinct('_id', {
         $or: [
@@ -606,18 +605,11 @@ export const getAllPayments = asyncHandler(
 
     const total = await Payment.countDocuments(filter);
 
-    const pages = Math.max(
-      1,
-      Math.ceil(total / pageSize)
-    );
+    const pages = Math.max(1,Math.ceil(total / pageSize));
 
-    const currentPage = Math.min(
-      pageNumber,
-      pages
-    );
+    const currentPage = Math.min(pageNumber,pages);
 
     const skip = (currentPage - 1) * pageSize;
-
 
     // Fetch only selected page
 
@@ -800,8 +792,7 @@ export const getRevenueStats = asyncHandler(
 
     const totalRevenue = months.reduce(
       (sum, item) => sum + item.paise,
-      0
-    ) / 100;
+      0) / 100;
 
 
     // Calculate total transactions
@@ -816,9 +807,7 @@ export const getRevenueStats = asyncHandler(
     // DASHBOARD — LAST SIX MONTHS GRAPH
     // ==========================================
 
-    const now = new Date(
-      Date.now() + 330 * 60 * 1000
-    );
+    const now = new Date(Date.now() + 330 * 60 * 1000);
 
     const revenueMap = new Map(
       months.map((item) => [
@@ -829,7 +818,8 @@ export const getRevenueStats = asyncHandler(
 
     const monthlyRevenue = [];
 
-    for (let i = 5; i >= 0; i--) {
+    for (let i = 5; i >= 0; i--) 
+    {
 
       const date = new Date(
         Date.UTC(
@@ -843,8 +833,7 @@ export const getRevenueStats = asyncHandler(
 
       const month = date.getUTCMonth() + 1;
 
-      const key =
-        `${year}-${String(month).padStart(2, '0')}`;
+      const key = `${year}-${String(month).padStart(2, '0')}`;
 
       const existing = revenueMap.get(key);
 
@@ -867,7 +856,8 @@ export const getRevenueStats = asyncHandler(
 
     let recentPayments = [];
 
-    if (!isRevenuePage) {
+    if (!isRevenuePage) 
+    {
 
       recentPayments = await Payment.aggregate([
 

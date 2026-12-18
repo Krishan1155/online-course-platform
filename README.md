@@ -1,181 +1,135 @@
 # Online Course Platform
 
-A full-stack MERN application for online learning with JWT authentication, Razorpay payments, email verification, and admin dashboard.
+A MERN learning platform where students can find courses, enroll for free or pay with Razorpay, and resume lessons. Admins publish courses, manage enrollments, track revenue and retry failed media cleanup jobs.
 
-## Tech Stack
+[Deployed frontend](https://online-course-platform-lyart.vercel.app/) · [Project source](https://github.com/Krishan1155/online-course-platform)
 
-- **Frontend:** React (Vite), React Router, Axios, Context API, Tailwind CSS
-- **Backend:** Node.js, Express.js, MongoDB (Mongoose)
-- **Auth:** JWT with role-based access (Admin/Student)
-- **Payments:** Razorpay Test Mode
-- **Email:** Nodemailer
+## Features
 
-## Project Structure
+- **Accounts** — Email verification, Google sign-in, password recovery, refresh tokens, profile settings and student/admin roles.
+- **Discovery** — Search and filter courses, view ratings and read reviews. The interface supports English, Hindi and French.
+- **Shopping** — Visitors can add courses to a local cart. Signing in merges it with the account cart. Students can save courses under My Courses → Wishlist.
+- **Enrollment** — Free enrollment, single-course purchases and multi-course checkout with Razorpay.
+- **Learning** — Video playback, PDF materials, saved playback position, lesson completion and course progress.
+- **Administration** — Manage courses, modules, lessons, users and enrollments. Review payments and revenue, and retry failed S3 jobs.
 
-```
-c2/
-├── backend/
-│   ├── config/           # Database configuration
-│   ├── controllers/      # Route controllers (MVC)
-│   ├── middleware/       # Auth, error handling, file upload
-│   ├── models/           # Mongoose schemas
-│   ├── routes/           # REST API routes
-│   ├── scripts/          # Seed scripts
-│   ├── uploads/          # Course thumbnails
-│   ├── utils/            # Email, JWT helpers
-│   ├── server.js         # Entry point
-│   ├── .env.example
-│   └── package.json
-├── frontend/
-│   ├── src/
-│   │   ├── api/          # Axios instance
-│   │   ├── components/   # Reusable UI components
-│   │   ├── context/      # Auth Context API
-│   │   ├── layouts/      # Main & Admin layouts
-│   │   ├── pages/        # Route pages
-│   │   └── utils/        # Helpers
-│   ├── .env.example
-│   └── package.json
-├── API_DOCUMENTATION.md
-└── README.md
-```
+## Code map
 
-## Prerequisites
+| Location | Responsibility |
+| --- | --- |
+| [frontend/src/App.jsx](frontend/src/App.jsx) | Public, student and admin routes |
+| [frontend/src/context](frontend/src/context) | Account state, shopping and cleanup alerts |
+| [frontend/src/i18n](frontend/src/i18n) | Interface translations |
+| [backend/server.js](backend/server.js) | Express API, MongoDB startup and cleanup worker |
+| [backend/services](backend/services) | Payment processing and enrollment |
+| [backend/utils/s3.js](backend/utils/s3.js) | S3 storage and CloudFront URLs |
+| [backend/workers/s3CleanupWorker.js](backend/workers/s3CleanupWorker.js) | Background file deletion and retries |
 
-- Node.js 18+
-- MongoDB running locally on `mongodb://localhost:27017/project3`
-- Razorpay test account ([dashboard.razorpay.com](https://dashboard.razorpay.com))
-- SMTP credentials for Nodemailer (Gmail App Password recommended)
+The React frontend uses Vite, Tailwind CSS, React Router and Axios. The Node.js API uses Express and Mongoose.
 
-## Setup Instructions
+## Run locally
 
-### 1. Clone & Install
+Use Node.js 22 with npm as a starting point. Use MongoDB Atlas or a local replica set because course deletion and paid enrollment use transactions. A standalone MongoDB server cannot run these transactions.
+
+### 1. Install both applications
+
+Run these commands in Bash or Git Bash.
 
 ```bash
-# Backend
-cd backend
-npm install
-cp .env.example .env
-# Edit .env with your credentials
-
-# Frontend
-cd ../frontend
-npm install
-cp .env.example .env
-# Edit .env with Razorpay key
+git clone https://github.com/Krishan1155/online-course-platform.git
+cd online-course-platform
+(cd backend && npm install && cp .env.example .env)
+(cd frontend && npm install && cp .env.example .env)
 ```
 
-### 2. Configure Environment Variables
+### 2. Configure the environment
 
-**Backend (`backend/.env`):**
-```env
-MONGODB_URI=mongodb://localhost:27017/project3
-JWT_SECRET=your_secret_key
-EMAIL_USER=your@gmail.com
-EMAIL_PASS=your_gmail_app_password
-EMAIL_FROM=Course Platform <your@gmail.com>
-RAZORPAY_KEY_ID=rzp_test_xxxxx
-RAZORPAY_KEY_SECRET=your_secret
+Edit the copied files. Add any missing keys below. Use development accounts and a dedicated test bucket. Keep both .env files and the CloudFront private key out of Git.
+
+**backend/.env**
+
+```dotenv
+PORT=5001
 CLIENT_URL=http://localhost:5173
+MONGODB_URI=
+JWT_SECRET=
+GOOGLE_CLIENT_ID=
+EMAIL_USER=
+EMAIL_PASS=
+EMAIL_FROM=
+RAZORPAY_KEY_ID=
+RAZORPAY_KEY_SECRET=
+AWS_REGION=
+AWS_S3_BUCKET_NAME=
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+CLOUDFRONT_DOMAIN=
+CLOUDFRONT_PUBLIC_KEY_ID=
+CLOUDFRONT_PRIVATE_KEY_PATH=
+ADMIN_EMAIL=
+ADMIN_PASSWORD=
 ```
 
-**Frontend (`frontend/.env`):**
-```env
+- Set the database connection string and a unique JWT secret. Fill in the admin values before running the seed script.
+- For email verification and password resets, the mail helper uses Gmail. Supply the sending account and an app password.
+- For Google login, register the local frontend origin and use the same client ID in both apps.
+- Use Razorpay test credentials. Checkout receives the public key ID from the order response. Keep the secret on the server.
+- Configure S3 for uploads, listing and deletion. Set the CloudFront hostname without `https://`. Supply the public key ID and matching private key file path. Relative paths resolve from the backend working directory.
+
+**frontend/.env**
+
+```dotenv
 VITE_API_URL=http://localhost:5001/api
-VITE_RAZORPAY_KEY_ID=rzp_test_xxxxx
+VITE_GOOGLE_CLIENT_ID=
 ```
 
-### 3. Seed Admin User
+Values prefixed with `VITE_` are visible to the browser.
+
+### 3. Start the API and frontend
+
+From the repository root, run the following in two terminals. Run the seed script once if you need a local admin.
 
 ```bash
+# Terminal 1
 cd backend
 node scripts/seedAdmin.js
-```
-
-Default admin credentials:
-- Email: `admin@courseplatform.com`
-- Password: `admin123456`
-
-### 4. Start MongoDB
-
-Ensure MongoDB is running:
-```bash
-mongod
-# Or if using MongoDB as a service, ensure it's started
-```
-
-### 5. Run the Application
-
-```bash
-# Terminal 1 - Backend
-cd backend
 npm run dev
+```
 
-# Terminal 2 - Frontend
+```bash
+# Terminal 2
 cd frontend
 npm run dev
 ```
 
-- Frontend: http://localhost:5173
-- Backend API: http://localhost:5001/api
-- Health check: http://localhost:5001/api/health
+Open the [health endpoint](http://localhost:5001/api/health) and [frontend](http://localhost:5173). To build the frontend, run `npm run build` inside `frontend/`.
 
-## Features
+## How failure handling works
 
-### Student
-- Register, login, email verification, forgot/reset password
-- Browse, search, and filter courses
-- Enroll in free courses or pay via Razorpay
-- Video playback (YouTube embed or direct URL)
-- Mark lessons complete with progress tracking
-- My Courses dashboard
+### Payments and enrollment
 
-### Admin
-- Admin dashboard with stats
-- Create, edit, delete courses
-- Upload course thumbnails
-- Manage modules and lessons
-- View users and enrollments
-- Revenue dashboard
+The API creates an order for one course or a cart. After checkout, it verifies the payment and records capture before creating enrollments in a MongoDB transaction. A payment can succeed while enrollment is still pending. Check `fulfillmentStatus` before displaying success. A student who has already paid should not be asked to pay again.
 
-## Database Collections
+### Course deletion
 
-Mongoose automatically creates these collections in `project3`:
-- `users`
-- `courses`
-- `modules`
-- `lessons`
-- `enrollments`
-- `progresses`
-- `payments`
+The API deletes course records and saves a cleanup job in one transaction. A background worker claims the job, renews its lock and deletes the course files from S3. Permanent errors go straight to manual review. Other deletion failures use increasing delays and stop after three failures.
 
-## Razorpay Test Mode
+If S3 deletion succeeds but MongoDB misses the completion update, the job can run again after the lock expires. A successful listing with no files counts as success. Admins can retry failed jobs at `/admin/cleanup-jobs`.
 
-1. Sign up at [Razorpay Dashboard](https://dashboard.razorpay.com)
-2. Switch to **Test Mode**
-3. Copy Key ID and Key Secret to both `.env` files
-4. Use test card: `4111 1111 1111 1111`, any future expiry, any CVV
+## Manual checks
 
-## Email Setup (Gmail)
+1. Publish a free course with two lessons. Enroll, complete one lesson and refresh. Confirm the saved progress.
+2. Add a course as a visitor, sign in and check that the cart contains one copy. Move it to the wishlist and back.
+3. Use Razorpay test mode for both checkout paths. Verify one enrollment per course and confirm that a cancelled checkout grants no access.
+4. Delete a disposable course in a test environment. Confirm its database records disappear and the worker clears only its S3 prefix.
 
-1. Enable 2FA on your Google account
-2. Generate an App Password: Google Account → Security → App Passwords
-3. Set `EMAIL_USER`, `EMAIL_PASS`, and `EMAIL_FROM` in backend `.env`
-4. Use the app password, not your normal Gmail password
+## Open work
 
-## API Documentation
+- **Payment recovery** — Add verified webhook processing and a retry path for captured payments that still need enrollment. Test duplicate events and browser closure.
+- **Purchase history** — Connect `/purchase-history` to `GET /api/payments/history` and display pending and completed orders.
+- **Notifications and teaching** — The navbar links to `/notifications` and `/teach` have no matching pages in App.jsx. Implement the pages or hide the links until ready.
 
-See [API_DOCUMENTATION.md](./API_DOCUMENTATION.md) for complete REST API reference.
-
-## Production Notes
-
-- Change `JWT_SECRET` to a strong random string
-- Use production MongoDB URI
-- Switch Razorpay to Live Mode with live keys
-- Set `NODE_ENV=production`
-- Build frontend: `cd frontend && npm run build`
-- Serve frontend static files or deploy separately
-- Configure CORS for your production domain
+Possible later additions include course sharing, completion certificates and quizzes. The current language files cover the interface. Translating course content would require a separate workflow.
 
 ## License
 

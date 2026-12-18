@@ -31,8 +31,6 @@ router.post('/logout', logout);
 
 router.get('/me', protect, getMe);
 
-router.get('/me', protect, getMe);
-
 router.patch('/profile', protect, updateProfile);
 
 router.patch('/change-password', protect, changePassword);

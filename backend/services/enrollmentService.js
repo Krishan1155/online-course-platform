@@ -9,11 +9,13 @@ export const createCourseEnrollments = async ({
   paymentId = null,
   session,
 }) => {
-  if (!session?.inTransaction()) {
+  if (!session?.inTransaction()) 
+  {
     throw new Error('An active transaction is required');
   }
 
-  if (!Array.isArray(courseIds) || courseIds.length === 0) {
+  if (!Array.isArray(courseIds) || courseIds.length === 0)
+  {
     throw new Error('At least one course is required');
   }
 
@@ -23,7 +25,8 @@ export const createCourseEnrollments = async ({
 
   const enrollments = [];
 
-  for (const courseId of uniqueCourseIds) {
+  for (const courseId of uniqueCourseIds) 
+  {
     const enrollmentData = {
       user: userId,
       course: courseId,
@@ -31,7 +34,8 @@ export const createCourseEnrollments = async ({
       enrolledAt: new Date(),
     };
 
-    if (paymentId) {
+    if (paymentId) 
+    {
       enrollmentData.payment = paymentId;
     }
 
@@ -52,24 +56,17 @@ export const createCourseEnrollments = async ({
       }
     );
 
-    if (enrollment.status === 'cancelled') {
-      const error = new Error(
-        'Cancelled enrollment requires resolution'
-      );
-
+    if (enrollment.status === 'cancelled') 
+    {
+      const error = new Error('Cancelled enrollment requires resolution');
       error.requiresReview = true;
       throw error;
     }
 
     // Prevent conflicting paid enrollments
-    if (
-      paymentId &&
-      enrollment.payment?.toString() !== paymentId.toString()
-    ) {
-      const error = new Error(
-        'Course already enrolled through another purchase'
-      );
-
+    if (paymentId && enrollment.payment?.toString() !== paymentId.toString()) 
+    {
+      const error = new Error('Course already enrolled through another purchase');
       error.requiresReview = true;
       throw error;
     }
@@ -81,7 +78,8 @@ export const createCourseEnrollments = async ({
         course: courseId,
       },
       {
-        $setOnInsert: {
+        $setOnInsert: 
+       {
           user: userId,
           course: courseId,
           completedLessons: [],

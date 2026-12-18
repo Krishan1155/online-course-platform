@@ -6,9 +6,7 @@ import Course from '../models/Course.js';
 import Payment from '../models/Payment.js';
 import Enrollment from '../models/Enrollment.js';
 
-import {
-  createCourseEnrollments,
-} from './enrollmentService.js';
+import {createCourseEnrollments} from './enrollmentService.js';
 
 export const getRazorpayInstance = () => {
   return new Razorpay({
@@ -38,19 +36,14 @@ export const createPaymentOrder = async ({
   courseIds,
   paymentType = 'single',
 }) => {
-  if (
-    !Array.isArray(courseIds) ||
-    courseIds.length === 0 ||
-    courseIds.length > 100
-  ) {
+
+  if(!Array.isArray(courseIds) || courseIds.length === 0 || courseIds.length > 100) 
+  {
     throw createError('Invalid course selection');
   }
 
-  if (
-    !courseIds.every((id) =>
-      mongoose.isValidObjectId(id)
-    )
-  ) {
+  if (!courseIds.every((id) => mongoose.isValidObjectId(id))) 
+  {
     throw createError('Invalid course ID');
   }
 
@@ -60,14 +53,13 @@ export const createPaymentOrder = async ({
     ),
   ];
 
-  if (!['single', 'cart'].includes(paymentType)) {
+  if (!['single', 'cart'].includes(paymentType)) 
+  {
     throw createError('Invalid payment type');
   }
 
-  if (
-    paymentType === 'single' &&
-    uniqueCourseIds.length !== 1
-  ) {
+  if(paymentType === 'single' && uniqueCourseIds.length !== 1) 
+  {
     throw createError('Select exactly one course');
   }
 
@@ -87,34 +79,27 @@ export const createPaymentOrder = async ({
       }),
     ]);
 
-  if (courses.length !== uniqueCourseIds.length) {
-    throw createError(
-      'One or more courses are unavailable',
-      409
-    );
+  if (courses.length !== uniqueCourseIds.length) 
+  {
+    throw createError('One or more courses are unavailable',409);
   }
 
-  if (existingEnrollment) {
-    throw createError(
-      'One or more courses already have an enrollment',
-      409
-    );
+  if (existingEnrollment) 
+  {
+    throw createError('One or more courses already have an enrollment',409);
   }
 
   // Save course prices at the time of purchase
   const items = courses.map((course) => {
-    if (
-      !Number.isFinite(course.price) ||
-      course.price < 0
-    ) {
+    if (!Number.isFinite(course.price) || course.price < 0) 
+    {
       throw createError('Invalid course price');
     }
 
-    const amountInPaise = Math.round(
-      course.price * 100
-    );
+    const amountInPaise = Math.round(course.price * 100);
 
-    if (!Number.isSafeInteger(amountInPaise)) {
+    if (!Number.isSafeInteger(amountInPaise)) 
+    {
       throw createError('Invalid course price');
     }
 
@@ -131,14 +116,14 @@ export const createPaymentOrder = async ({
     0
   );
 
-  if (!Number.isSafeInteger(amountInPaise)) {
+  if (!Number.isSafeInteger(amountInPaise)) 
+  {
     throw createError('Invalid order amount');
   }
 
-  if (amountInPaise === 0) {
-    throw createError(
-      'Free courses do not require payment'
-    );
+  if (amountInPaise === 0) 
+  {
+    throw createError('Free courses do not require payment');
   }
 
   // Create Razorpay order
@@ -182,12 +167,7 @@ export const createPaymentOrder = async ({
     paymentId: payment._id,
     paymentType,
     courseCount: items.length,
-
-    courseTitle:
-      paymentType === 'single'
-        ? items[0].title
-        : `${items.length} courses`,
-
+    courseTitle: paymentType === 'single' ? items[0].title : `${items.length} courses`,
     items,
   };
 };
@@ -197,11 +177,8 @@ export const createPaymentOrder = async ({
 // ==========================================
 
 const getCourseIds = (payment) => {
-  const ids = payment.items?.length
-    ? payment.items.map((item) => item.course)
-    : payment.course
-      ? [payment.course]
-      : [];
+  const ids = payment.items?.length ? payment.items.map((item) => item.course) : payment.course ? 
+              [payment.course] : [];
 
   return [...new Set(ids.map((id) => id.toString()))];
 };
@@ -216,13 +193,13 @@ export const recordCapturedPayment = async ({
 }) => {
   const payment = await Payment.findById(paymentId);
 
-  if (!payment) {
+  if (!payment) 
+  {
     throw createError('Payment record not found', 404);
   }
 
-  const expectedAmount =
-    payment.amountInPaise ??
-    Math.round(payment.amount * 100);
+  const expectedAmount = payment.amountInPaise ?? 
+  Math.round(payment.amount * 100);
 
   // Validate payment details
   if (
@@ -230,27 +207,28 @@ export const recordCapturedPayment = async ({
     gatewayPayment.order_id !== payment.razorpayOrderId ||
     gatewayPayment.amount !== expectedAmount ||
     gatewayPayment.currency !== payment.currency
-  ) {
+  ) 
+  {
     throw createError('Payment details mismatch');
   }
 
-  if (gatewayPayment.status !== 'captured') {
-    throw createError(
-      'Payment has not been captured yet',
-      409
-    );
+  if (gatewayPayment.status !== 'captured') 
+  {
+    throw createError('Payment has not been captured yet',409);
   }
 
   // Handle repeated verification
-  if (payment.status === 'paid') {
-    if (payment.razorpayPaymentId !== gatewayPayment.id) {
+  if (payment.status === 'paid') 
+  {
+    if (payment.razorpayPaymentId !== gatewayPayment.id) 
+    {
       throw createError('Payment ID mismatch', 409);
     }
-
-    return payment;
+  return payment;
   }
 
-  if (payment.status !== 'created') {
+  if (payment.status !== 'created') 
+  {
     throw createError('Invalid payment status', 409);
   }
 
@@ -275,17 +253,16 @@ export const recordCapturedPayment = async ({
     }
   );
 
-  if (updatedPayment) {
+  if (updatedPayment) 
+  {
     return updatedPayment;
   }
 
   // Another request may have recorded the payment
   const latestPayment = await Payment.findById(paymentId);
 
-  if (
-    latestPayment?.status === 'paid' &&
-    latestPayment.razorpayPaymentId === gatewayPayment.id
-  ) {
+  if (latestPayment?.status === 'paid' && latestPayment.razorpayPaymentId === gatewayPayment.id) 
+  {
     return latestPayment;
   }
 
@@ -307,14 +284,16 @@ export const fulfillPayment = async (paymentId) => {
         paymentId
       ).session(session);
 
-      if (!payment || payment.status !== 'paid') {
+      if (!payment || payment.status !== 'paid') 
+      {
         throw new Error('Payment has not been captured');
       }
 
       const courseIds = getCourseIds(payment);
 
       // Already completed — do not create duplicates
-      if (payment.fulfillmentStatus === 'completed') {
+      if (payment.fulfillmentStatus === 'completed') 
+      {
         const enrollments = await Enrollment.find({
           user: payment.user,
           course: { $in: courseIds },
@@ -333,16 +312,14 @@ export const fulfillPayment = async (paymentId) => {
         return;
       }
 
-      if (payment.fulfillmentStatus === 'requires_review') {
-        throw createReviewError(
-          'Payment requires administrative review'
-        );
+      if (payment.fulfillmentStatus === 'requires_review') 
+      {
+        throw createReviewError('Payment requires administrative review');
       }
 
-      if (courseIds.length === 0) {
-        throw createReviewError(
-          'No purchased courses found'
-        );
+      if (courseIds.length === 0) 
+      {
+        throw createReviewError('No purchased courses found');
       }
 
       // Ensure purchased courses still exist
@@ -350,10 +327,9 @@ export const fulfillPayment = async (paymentId) => {
         _id: { $in: courseIds },
       }).session(session);
 
-      if (courseCount !== courseIds.length) {
-        throw createReviewError(
-          'One or more purchased courses were deleted'
-        );
+      if (courseCount !== courseIds.length) 
+      {
+        throw createReviewError('One or more purchased courses were deleted');
       }
 
       // Complete enrollment, progress and cart cleanup
@@ -382,7 +358,9 @@ export const fulfillPayment = async (paymentId) => {
 
     return result;
 
-  } finally {
+  } 
+  finally 
+  {
     await session.endSession();
   }
 };
