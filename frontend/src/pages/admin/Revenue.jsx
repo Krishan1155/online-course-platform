@@ -20,6 +20,8 @@ const getPurchasedCourses = (payment) => {
     },
   ];
 };
+
+
 // ---> Enrollment Fulfillment Status
 const getFulfillmentStatus = (status) => {
   switch (status) {
